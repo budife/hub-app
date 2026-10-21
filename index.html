@@ -549,11 +549,7 @@
 
     <!-- Review Section -->
     <section class="section" id="review">
-        <div class="content-wrapper">
-            <h2 class="section-title">Our Reviews</h2>
-            <div class="loading" id="reviewLoading">Loading reviews...</div>
-            <div class="content-grid" id="reviewGrid"></div>
-        </div>
+        <iframe class="calendar-frame" src="/apps/calendar/pages/review.html"></iframe>
     </section>
 
     <!-- Journey Section -->
@@ -618,7 +614,7 @@
             document.querySelectorAll('.sidebar-item').forEach(n => n.classList.remove('active'));
             const navItem = document.querySelector(`.sidebar-item[data-section="${section}"]`);
             if (navItem) navItem.classList.add('active');
-            if (section === 'review') loadReviews();
+            if (section === 'review') {}
         }
         
         function openLogin() {
