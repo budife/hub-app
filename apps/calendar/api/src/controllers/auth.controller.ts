@@ -1,5 +1,6 @@
+import { Context } from 'hono';
 import { z } from 'zod';
-import { Request, Response, NextFunction } from 'express';
+import { setCookie, deleteCookie, getCookie } from 'hono/cookie';
 import authService from '../services/auth.service';
 
 const registerSchema = z.object({
@@ -13,65 +14,76 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
-export interface AuthRequest extends Request {
-  user?: { sub: string };
+function cookieOpts() {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'Lax' as const,
+    path: '/',
+    maxAge: 15 * 60,
+  };
 }
 
-export async function login(req: Request, res: Response) {
-  const parsed = loginSchema.safeParse(req.body);
+async function login(c: Context) {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = loginSchema.safeParse(body);
   if (!parsed.success) {
-    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input' } });
+    return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input' } }, 400);
   }
   const { username, password } = parsed.data;
 
   const result = await authService.login(username, password);
-  const cookieOpts = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, maxAge: 15 * 60 * 1000 };
-  res.cookie('access_token', result.accessToken, cookieOpts);
-  res.cookie('refresh_token', result.refreshToken, { ...cookieOpts, maxAge: 7 * 24 * 60 * 60 * 1000 });
-  res.json(result);
+  setCookie(c, 'access_token', result.accessToken, cookieOpts());
+  setCookie(c, 'refresh_token', result.refreshToken, { ...cookieOpts(), maxAge: 7 * 24 * 60 * 60 });
+  return c.json(result);
 }
 
-export async function register(req: Request, res: Response) {
-  const parsed = registerSchema.safeParse(req.body);
+async function register(c: Context) {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = registerSchema.safeParse(body);
   if (!parsed.success) {
-    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input' } });
+    return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input' } }, 400);
   }
   const { username, password, displayName } = parsed.data;
 
   const user = await authService.register(username, password, displayName);
-  res.status(201).json({ message: 'Registration successful', user });
+  return c.json({ message: 'Registration successful', user }, 201);
 }
 
-export async function refresh(req: Request, res: Response) {
-  const refreshTokenValue = req.body?.refreshToken || req.cookies?.refresh_token;
+async function refresh(c: Context) {
+  const body = await c.req.json().catch(() => ({}));
+  const refreshTokenValue = body?.refreshToken || getCookie(c, 'refresh_token');
   if (!refreshTokenValue) {
-    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Refresh token required' } });
+    return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Refresh token required' } }, 400);
   }
 
   const result = await authService.refresh(refreshTokenValue);
-  const cookieOpts = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, maxAge: 15 * 60 * 1000 };
-  res.cookie('access_token', result.accessToken, cookieOpts);
-  res.cookie('refresh_token', result.refreshToken, { ...cookieOpts, maxAge: 7 * 24 * 60 * 60 * 1000 });
-  res.json(result);
+  setCookie(c, 'access_token', result.accessToken, cookieOpts());
+  setCookie(c, 'refresh_token', result.refreshToken, { ...cookieOpts(), maxAge: 7 * 24 * 60 * 60 });
+  return c.json(result);
 }
 
-export async function logout(req: Request, res: Response) {
-  const refreshTokenValue = req.body?.refreshToken || req.cookies?.refresh_token;
+async function logout(c: Context) {
+  const body = await c.req.json().catch(() => ({}));
+  const refreshTokenValue = body?.refreshToken || getCookie(c, 'refresh_token');
   await authService.logout(refreshTokenValue);
-  res.clearCookie('access_token');
-  res.clearCookie('refresh_token');
-  res.json({ message: 'Logged out successfully' });
+  deleteCookie(c, 'access_token', { path: '/' });
+  deleteCookie(c, 'refresh_token', { path: '/' });
+  return c.json({ message: 'Logged out successfully' });
 }
 
-export async function changePassword(req: AuthRequest, res: Response) {
-  const { currentPassword, newPassword } = req.body;
-  await authService.changePassword(req.user!.sub, currentPassword, newPassword);
-  res.json({ message: 'Password changed successfully' });
+async function changePassword(c: Context) {
+  const user = c.get('user') as any;
+  const body = await c.req.json().catch(() => ({}));
+  const { currentPassword, newPassword } = body;
+  await authService.changePassword(user.sub, currentPassword, newPassword);
+  return c.json({ message: 'Password changed successfully' });
 }
 
-export async function me(req: AuthRequest, res: Response) {
-  const user = await authService.getMe(req.user!.sub);
-  res.json({ data: user });
+async function me(c: Context) {
+  const user = c.get('user') as any;
+  const data = await authService.getMe(user.sub);
+  return c.json({ data });
 }
 
 export default { login, register, refresh, logout, changePassword, me };

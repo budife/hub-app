@@ -1,15 +1,14 @@
-import { Router } from 'express';
-import { asyncHandler } from '../utils/async-handler';
+import { Hono } from 'hono';
 import authController from '../controllers/auth.controller';
 import authenticate from '../middleware/authenticate';
 
-const router = Router();
+const app = new Hono();
 
-router.post('/register', asyncHandler(authController.register));
-router.post('/login', asyncHandler(authController.login));
-router.post('/refresh', asyncHandler(authController.refresh));
-router.post('/logout', asyncHandler(authController.logout));
-router.post('/change-password', authenticate, asyncHandler(authController.changePassword));
-router.get('/me', authenticate, asyncHandler(authController.me));
+app.post('/register', authController.register);
+app.post('/login', authController.login);
+app.post('/refresh', authController.refresh);
+app.post('/logout', authController.logout);
+app.post('/change-password', authenticate, authController.changePassword);
+app.get('/me', authenticate, authController.me);
 
-export default router;
+export default app;

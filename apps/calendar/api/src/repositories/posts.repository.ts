@@ -1,15 +1,11 @@
-import pool from '../db/pool';
+import { eq, and, or, desc } from 'drizzle-orm';
+import { db } from '../db/drizzle';
+import { moments } from '../db/schema/moments';
 
-const PUBLIC_COLUMNS = `
-  id, user_id, date_key, title, content, loved_by,
-  visibility, rating, review, pinned, deleted_at, deleted_by,
-  created_at, updated_at, edited_by, edited_at
-`;
+const VALID_VISIBILITY = ['public', 'members'] as const;
 
-const VALID_VISIBILITY = ['public', 'members'];
-
-function assertValidVisibility(value) {
-  if (value !== undefined && !VALID_VISIBILITY.includes(value)) {
+function assertValidVisibility(value: string | undefined) {
+  if (value !== undefined && !VALID_VISIBILITY.includes(value as any)) {
     const err = new Error('visibility must be "public" or "members"');
     (err as any).statusCode = 400;
     throw err;
@@ -18,246 +14,160 @@ function assertValidVisibility(value) {
 
 // --- Public read: only visibility = 'public' ---
 
-async function findAllPublic({ date, limit, offset }) {
-  let query = `SELECT ${PUBLIC_COLUMNS} FROM moments WHERE deleted_at IS NULL AND visibility = 'public'`;
-  const params = [];
-  let paramIndex = 1;
+export async function findAllPublic({ date, limit = 50, offset = 0 }: { date?: string; limit?: number; offset?: number }) {
+  const conditions = [eq(moments.visibility, 'public'), eq(moments.deletedAt, null as any)];
+  if (date) conditions.push(eq(moments.dateKey, date));
 
-  if (date) {
-    query += ` AND date_key = $${paramIndex}`;
-    params.push(date);
-    paramIndex++;
-  }
+  const rows = await db.select().from(moments).where(and(...conditions)).orderBy(desc(moments.dateKey), desc(moments.createdAt)).limit(limit).offset(offset);
+  
+  const countResult = await db.select({ count: moments.id }).from(moments).where(and(...conditions));
+  const count = countResult.length;
 
-  const countQuery = query.replace(`SELECT ${PUBLIC_COLUMNS}`, 'SELECT COUNT(*)');
-  const countResult = await pool.query(countQuery, params);
-  const count = parseInt(countResult.rows[0].count, 10);
-
-  query += ' ORDER BY date_key DESC, created_at DESC';
-  query += ` LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
-  params.push(limit || 50, offset || 0);
-
-  const result = await pool.query(query, params);
-
-  return { rows: result.rows, count };
+  return { rows, count };
 }
 
-async function findPublicById(id) {
-  const result = await pool.query(
-    `SELECT ${PUBLIC_COLUMNS} FROM moments WHERE id = $1 AND deleted_at IS NULL AND visibility = 'public'`,
-    [id]
-  );
-  return result.rows[0] || null;
+export async function findPublicById(id: string) {
+  const rows = await db.select().from(moments).where(and(eq(moments.id, id), eq(moments.deletedAt, null as any), eq(moments.visibility, 'public'))).limit(1);
+  return (rows[0] as any) || null;
 }
 
 // --- Member read: visibility IN ('public', 'members') ---
 
-async function findAllForMember({ date, limit, offset }) {
-  let query = `SELECT ${PUBLIC_COLUMNS} FROM moments WHERE deleted_at IS NULL AND visibility IN ('public', 'members')`;
-  const params = [];
-  let paramIndex = 1;
+export async function findAllForMember({ date, limit = 50, offset = 0 }: { date?: string; limit?: number; offset?: number }) {
+  const conditions = [eq(moments.deletedAt, null as any), or(eq(moments.visibility, 'public'), eq(moments.visibility, 'members'))];
+  if (date) conditions.push(eq(moments.dateKey, date));
 
-  if (date) {
-    query += ` AND date_key = $${paramIndex}`;
-    params.push(date);
-    paramIndex++;
-  }
+  const rows = await db.select().from(moments).where(and(...conditions)).orderBy(desc(moments.dateKey), desc(moments.createdAt)).limit(limit).offset(offset);
+  
+  const countResult = await db.select({ count: moments.id }).from(moments).where(and(...conditions));
+  const count = countResult.length;
 
-  const countQuery = query.replace(`SELECT ${PUBLIC_COLUMNS}`, 'SELECT COUNT(*)');
-  const countResult = await pool.query(countQuery, params);
-  const count = parseInt(countResult.rows[0].count, 10);
-
-  query += ' ORDER BY date_key DESC, created_at DESC';
-  query += ` LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
-  params.push(limit || 50, offset || 0);
-
-  const result = await pool.query(query, params);
-
-  return { rows: result.rows, count };
+  return { rows, count };
 }
 
-async function findVisibleById(id, isAuthenticated) {
-  const visibilityFilter = isAuthenticated
-    ? `visibility IN ('public', 'members')`
-    : `visibility = 'public'`;
+export async function findVisibleById(id: string, isAuthenticated: boolean) {
+  const visibilityCondition = isAuthenticated
+    ? or(eq(moments.visibility, 'public'), eq(moments.visibility, 'members'))
+    : eq(moments.visibility, 'public');
 
-  const result = await pool.query(
-    `SELECT ${PUBLIC_COLUMNS} FROM moments WHERE id = $1 AND deleted_at IS NULL AND ${visibilityFilter}`,
-    [id]
-  );
-  return result.rows[0] || null;
+  const rows = await db.select().from(moments).where(and(eq(moments.id, id), eq(moments.deletedAt, null as any), visibilityCondition)).limit(1);
+  return (rows[0] as any) || null;
 }
 
 // --- Owner read: user's own posts (including members-only) ---
 
-async function findAllByUser(userId, { date, limit, offset }) {
-  let query = `SELECT ${PUBLIC_COLUMNS} FROM moments WHERE user_id = $1 AND deleted_at IS NULL`;
-  const params = [userId];
-  let paramIndex = 2;
+export async function findAllByUser(userId: string, { date, limit = 50, offset = 0 }: { date?: string; limit?: number; offset?: number }) {
+  const conditions = [eq(moments.userId, userId), eq(moments.deletedAt, null as any)];
+  if (date) conditions.push(eq(moments.dateKey, date));
 
-  if (date) {
-    query += ` AND date_key = $${paramIndex}`;
-    params.push(date);
-    paramIndex++;
-  }
+  const rows = await db.select().from(moments).where(and(...conditions)).orderBy(desc(moments.dateKey), desc(moments.createdAt)).limit(limit).offset(offset);
+  
+  const countResult = await db.select({ count: moments.id }).from(moments).where(and(...conditions));
+  const count = countResult.length;
 
-  const countQuery = query.replace(`SELECT ${PUBLIC_COLUMNS}`, 'SELECT COUNT(*)');
-  const countResult = await pool.query(countQuery, params);
-  const count = parseInt(countResult.rows[0].count, 10);
-
-  query += ' ORDER BY date_key DESC, created_at DESC';
-  query += ` LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
-  params.push(limit || 50, offset || 0);
-
-  const result = await pool.query(query, params);
-
-  return { rows: result.rows, count };
+  return { rows, count };
 }
 
-async function findById(id) {
-  const result = await pool.query(
-    `SELECT ${PUBLIC_COLUMNS} FROM moments WHERE id = $1 AND deleted_at IS NULL`,
-    [id]
-  );
-  return result.rows[0] || null;
+export async function findById(id: string) {
+  const rows = await db.select().from(moments).where(and(eq(moments.id, id), eq(moments.deletedAt, null as any))).limit(1);
+  return (rows[0] as any) || null;
 }
 
 // --- Create ---
 
-async function create(userId, { dateKey, title, content, lovedBy, visibility }) {
+export async function create(
+  userId: string,
+  { dateKey, title, content, lovedBy, visibility }: { dateKey: string; title: string; content: string; lovedBy?: number | null; visibility?: string }
+) {
   assertValidVisibility(visibility);
 
-  const result = await pool.query(
-    `INSERT INTO moments (user_id, date_key, title, content, loved_by, visibility)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING ${PUBLIC_COLUMNS}`,
-    [userId, dateKey, title, content, lovedBy || null, visibility || 'public']
-  );
-  return result.rows[0];
+  const result = await db
+    .insert(moments)
+    .values({
+      userId,
+      dateKey,
+      title,
+      content,
+      lovedBy: lovedBy || null,
+      visibility: (visibility || 'public') as any,
+    })
+    .returning();
+  return result[0] as any;
 }
 
 // --- Update (owner only) ---
 
-async function update(id, userId, { title, content, lovedBy, pinned, visibility }) {
+export async function update(
+  id: string,
+  userId: string,
+  { title, content, lovedBy, pinned, visibility }: { title?: string; content?: string; lovedBy?: number | null; pinned?: boolean; visibility?: string }
+) {
   assertValidVisibility(visibility);
 
-  const sets = [];
-  const params = [];
-  let paramIndex = 1;
+  const updates: any = {};
+  if (title !== undefined) updates.title = title;
+  if (content !== undefined) updates.content = content;
+  if (lovedBy !== undefined) updates.lovedBy = lovedBy;
+  if (pinned !== undefined) updates.pinned = pinned;
+  if (visibility !== undefined) updates.visibility = visibility;
 
-  if (title !== undefined) {
-    sets.push(`title = $${paramIndex}`);
-    params.push(title);
-    paramIndex++;
-  }
-  if (content !== undefined) {
-    sets.push(`content = $${paramIndex}`);
-    params.push(content);
-    paramIndex++;
-  }
-  if (lovedBy !== undefined) {
-    sets.push(`loved_by = $${paramIndex}`);
-    params.push(lovedBy);
-    paramIndex++;
-  }
-  if (pinned !== undefined) {
-    sets.push(`pinned = $${paramIndex}`);
-    params.push(pinned);
-    paramIndex++;
-  }
-  if (visibility !== undefined) {
-    sets.push(`visibility = $${paramIndex}`);
-    params.push(visibility);
-    paramIndex++;
-  }
-
-  if (sets.length === 0) {
+  if (Object.keys(updates).length === 0) {
     return findById(id);
   }
 
-  sets.push(`updated_at = NOW()`);
-  sets.push(`edited_at = NOW()`);
-  sets.push(`edited_by = $${paramIndex}`);
-  params.push(userId);
-  paramIndex++;
+  updates.updatedAt = new Date();
+  updates.editedAt = new Date();
+  updates.editedBy = userId;
 
-  params.push(id);
-  params.push(userId);
-
-  const result = await pool.query(
-    `UPDATE moments SET ${sets.join(', ')} WHERE id = $${paramIndex} AND user_id = $${paramIndex + 1} AND deleted_at IS NULL
-     RETURNING ${PUBLIC_COLUMNS}`,
-    params
-  );
-  return result.rows[0] || null;
+  const result = await db
+    .update(moments)
+    .set(updates)
+    .where(and(eq(moments.id, id), eq(moments.userId, userId), eq(moments.deletedAt, null as any)))
+    .returning();
+  return result[0] as any || null;
 }
 
 // --- Update any post (admin only, no user_id constraint) ---
 
-async function updateAny(id, editorUserId, { title, content, lovedBy, pinned, visibility }) {
+export async function updateAny(
+  id: string,
+  editorUserId: string,
+  { title, content, lovedBy, pinned, visibility }: { title?: string; content?: string; lovedBy?: number | null; pinned?: boolean; visibility?: string }
+) {
   assertValidVisibility(visibility);
 
-  const sets = [];
-  const params = [];
-  let paramIndex = 1;
+  const updates: any = {};
+  if (title !== undefined) updates.title = title;
+  if (content !== undefined) updates.content = content;
+  if (lovedBy !== undefined) updates.lovedBy = lovedBy;
+  if (pinned !== undefined) updates.pinned = pinned;
+  if (visibility !== undefined) updates.visibility = visibility;
 
-  if (title !== undefined) {
-    sets.push(`title = $${paramIndex}`);
-    params.push(title);
-    paramIndex++;
-  }
-  if (content !== undefined) {
-    sets.push(`content = $${paramIndex}`);
-    params.push(content);
-    paramIndex++;
-  }
-  if (lovedBy !== undefined) {
-    sets.push(`loved_by = $${paramIndex}`);
-    params.push(lovedBy);
-    paramIndex++;
-  }
-  if (pinned !== undefined) {
-    sets.push(`pinned = $${paramIndex}`);
-    params.push(pinned);
-    paramIndex++;
-  }
-  if (visibility !== undefined) {
-    sets.push(`visibility = $${paramIndex}`);
-    params.push(visibility);
-    paramIndex++;
-  }
-
-  if (sets.length === 0) {
+  if (Object.keys(updates).length === 0) {
     return findById(id);
   }
 
-  sets.push(`updated_at = NOW()`);
-  sets.push(`edited_at = NOW()`);
-  sets.push(`edited_by = $${paramIndex}`);
-  params.push(editorUserId);
-  paramIndex++;
+  updates.updatedAt = new Date();
+  updates.editedAt = new Date();
+  updates.editedBy = editorUserId;
 
-  params.push(id);
-
-  const result = await pool.query(
-    `UPDATE moments SET ${sets.join(', ')} WHERE id = $${paramIndex} AND deleted_at IS NULL
-     RETURNING ${PUBLIC_COLUMNS}`,
-    params
-  );
-  return result.rows[0] || null;
+  const result = await db
+    .update(moments)
+    .set(updates)
+    .where(and(eq(moments.id, id), eq(moments.deletedAt, null as any)))
+    .returning();
+  return result[0] as any || null;
 }
 
 // --- Delete ---
 
-async function softDelete(id, userId) {
-  const result = await pool.query(
-    `UPDATE moments SET deleted_at = NOW(), deleted_by = $1, updated_at = NOW()
-     WHERE id = $2 AND user_id = $3 AND deleted_at IS NULL
-     RETURNING ${PUBLIC_COLUMNS}`,
-    [userId, id, userId]
-  );
-  return result.rows[0] || null;
+export async function softDelete(id: string, userId: string) {
+  const result = await db
+    .update(moments)
+    .set({ deletedAt: new Date(), deletedBy: userId, updatedAt: new Date() })
+    .where(and(eq(moments.id, id), eq(moments.userId, userId), eq(moments.deletedAt, null as any)))
+    .returning();
+  return result[0] as any || null;
 }
 
-export { findAllPublic, findPublicById, findAllForMember, findVisibleById, findAllByUser, findById, create, update, updateAny, softDelete };
 export default { findAllPublic, findPublicById, findAllForMember, findVisibleById, findAllByUser, findById, create, update, updateAny, softDelete };

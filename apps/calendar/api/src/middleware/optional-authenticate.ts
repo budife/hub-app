@@ -1,24 +1,24 @@
+import { Context, Next } from 'hono';
 import { verifyAccessToken } from '../utils/tokens';
 
-function optionalAuthenticate(req, res, next) {
-  const authHeader = req.headers['authorization'];
+async function optionalAuthenticate(c: Context, next: Next) {
+  const authHeader = c.req.header('authorization');
   const token = authHeader && authHeader.split(' ')[1];
 
   if (!token) {
-    // No token → unauthenticated, but still proceed
-    req.user = null;
-    return next();
+    c.set('user', null);
+    await next();
+    return;
   }
 
   try {
     const decoded = verifyAccessToken(token);
-    req.user = decoded;
+    c.set('user', decoded);
   } catch {
-    // Invalid token → treat as unauthenticated, still proceed
-    req.user = null;
+    c.set('user', null);
   }
 
-  next();
+  await next();
 }
 
 export default optionalAuthenticate;

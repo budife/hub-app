@@ -1,73 +1,74 @@
-import express from 'express';
-import cors from 'cors';
-import helmet from 'helmet';
-import morgan from 'morgan';
-import cookieParser from 'cookie-parser';
-import rateLimit from 'express-rate-limit';
+import { Hono } from 'hono';
+import { serve } from '@hono/node-server';
+import { cors } from 'hono/cors';
+import { logger } from 'hono/logger';
+import { secureHeaders } from 'hono/secure-headers';
 import config from './config/env';
-import healthRoutes from './routes/health.routes';
+import { db } from './db/drizzle';
+
 import authRoutes from './routes/auth.routes';
 import postsRoutes from './routes/posts.routes';
-import notFoundHandler from './middleware/not-found';
-import errorHandler from './middleware/error-handler';
+import healthRoutes from './routes/health.routes';
 
-const app = express();
+const app = new Hono();
 
 // Security headers with CSP
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'"],
-        styleSrc: ["'self'", "'unsafe-inline'", 'https://cdnjs.cloudflare.com'],
-        imgSrc: ["'self'", 'data:', 'https:'],
-        fontSrc: ["'self'", 'https://cdnjs.cloudflare.com', 'https://fonts.gstatic.com'],
-        connectSrc: ["'self'"],
-      },
-    },
-  })
-);
-
-app.use(cookieParser());
-
-// Rate limiting for auth endpoints
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: { code: 'RATE_LIMITED', message: 'Too many requests, try again later' } },
-});
-app.use('/api/auth', authLimiter);
+app.use('*', secureHeaders({
+  contentSecurityPolicy: {
+    defaultSrc: ["'self'"],
+    scriptSrc: ["'self'", "'unsafe-inline'"],
+    styleSrc: ["'self'", "'unsafe-inline'", 'https://cdnjs.cloudflare.com'],
+    imgSrc: ["'self'", 'data:', 'https:'],
+    fontSrc: ["'self'", 'https://cdnjs.cloudflare.com', 'https://fonts.gstatic.com'],
+    connectSrc: ["'self'"],
+  },
+}));
 
 // CORS
-app.use(
-  cors({
-    origin: config.frontendUrl,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-    credentials: true,
-  })
-);
-
-// Body parsing
-app.use(express.json({ limit: '10mb' }));
+app.use('*', cors({
+  origin: config.frontendUrl || '*',
+  credentials: true,
+  allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  allowHeaders: ['Content-Type', 'Authorization'],
+}));
 
 // Request logging
-if (config.isDev) {
-  app.use(morgan('dev'));
-}
+if (config.isDev) app.use('*', logger());
+
+// Rate limiting for auth endpoints (simple in-memory)
+const authAttempts = new Map<string, { count: number; resetAt: number }>();
+app.use('/api/auth/*', async (c, next) => {
+  const ip = c.req.header('x-forwarded-for') || 'unknown';
+  const now = Date.now();
+  const entry = authAttempts.get(ip);
+  if (entry && entry.resetAt > now) {
+    if (entry.count >= 20) {
+      return c.json({ error: { code: 'RATE_LIMITED', message: 'Too many requests' } }, 429);
+    }
+    entry.count++;
+  } else {
+    authAttempts.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+  }
+  await next();
+});
 
 // Routes
-app.use(healthRoutes);
-app.use('/api/auth', authRoutes);
-app.use('/api/posts', postsRoutes);
+app.route('/', healthRoutes);
+app.route('/api/auth', authRoutes);
+app.route('/api/posts', postsRoutes);
 
-// Not found handler (must be after all routes)
-app.use(notFoundHandler);
+// 404
+app.notFound((c) => c.json({ error: { code: 'NOT_FOUND', message: `Route ${c.req.method} ${c.req.path} not found` } }, 404));
 
-// Error handler (must be last)
-app.use(errorHandler);
+// Error handler
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ error: { code: 'INTERNAL_ERROR', message: err.message } }, 500);
+});
+
+const port = config.port;
+console.log(`hub-api (Hono) listening on port ${port} (${config.env})`);
+
+serve({ fetch: app.fetch, port });
 
 export default app;

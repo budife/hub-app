@@ -1,32 +1,42 @@
+import { Context } from 'hono';
 import postsService from '../services/posts.service';
 
-function getUserId(req) {
-  return req.user ? req.user.sub : null;
+function getUserId(c: Context) {
+  const user = c.get('user') as any;
+  return user ? user.sub : null;
 }
 
-async function list(req, res) {
-  const result = await postsService.listPosts(getUserId(req), req.query);
-  res.json(result);
+async function list(c: Context) {
+  const result = await postsService.listPosts(getUserId(c), c.req.query());
+  return c.json(result);
 }
 
-async function getById(req, res) {
-  const result = await postsService.getPost(getUserId(req), req.params.id);
-  res.json(result);
+async function getById(c: Context) {
+  const id = c.req.param('id');
+  const result = await postsService.getPost(getUserId(c), id);
+  return c.json(result);
 }
 
-async function create(req, res) {
-  const result = await postsService.createPost(req.user.sub, req.body);
-  res.status(201).json(result);
+async function create(c: Context) {
+  const user = c.get('user') as any;
+  const body = await c.req.json().catch(() => ({}));
+  const result = await postsService.createPost(user.sub, body);
+  return c.json(result, 201);
 }
 
-async function update(req, res) {
-  const result = await postsService.updatePost(req.user.sub, req.params.id, req.body, req.user.role);
-  res.json(result);
+async function update(c: Context) {
+  const user = c.get('user') as any;
+  const id = c.req.param('id');
+  const body = await c.req.json().catch(() => ({}));
+  const result = await postsService.updatePost(user.sub, id, body, user.role);
+  return c.json(result);
 }
 
-async function remove(req, res) {
-  await postsService.deletePost(req.user.sub, req.params.id);
-  res.json({ message: 'Post deleted successfully' });
+async function remove(c: Context) {
+  const user = c.get('user') as any;
+  const id = c.req.param('id');
+  await postsService.deletePost(user.sub, id);
+  return c.json({ message: 'Post deleted successfully' });
 }
 
 export { list, getById, create, update, remove };
