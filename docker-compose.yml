@@ -71,6 +71,23 @@ services:
       - default
       - proxy
 
+  # SvelteKit frontend (adapter-node)
+  web:
+    build:
+      context: ./apps/calendar/frontend
+      dockerfile: Dockerfile
+    container_name: hub-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3090:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      ORIGIN: https://hub.budd.my.id
+    networks:
+      - default
+      - proxy
+
 volumes:
   postgres_data:
 
