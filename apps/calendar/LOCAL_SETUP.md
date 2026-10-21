@@ -2,15 +2,15 @@
 
 The local setup is currently frontend-only. Node API, PostgreSQL, Mailpit, and Docker are not started by this setup.
 
-To work with current live Buca data, export a dump from Maple and restore it into a separate local PostgreSQL database. Never point local code directly at production.
+To work with current live Hub data, export a dump from Maple and restore it into a separate local PostgreSQL database. Never point local code directly at production.
 
 ## Copy Live Data To Local
 
 On Maple:
 
 ```bash
-cd /home/budd/compose/apps/buca
-docker compose exec -T postgres pg_dump -U buca_user -d buca --no-owner --no-privileges > buca_live_$(date +%Y%m%d_%H%M%S).sql
+cd /home/budd/compose/apps/hub
+docker compose exec -T postgres pg_dump -U hub_user -d hub --no-owner --no-privileges > hub_live_$(date +%Y%m%d_%H%M%S).sql
 ```
 
 Transfer the generated SQL file to the local machine with Bitvise/SFTP. Do not commit the dump.
@@ -18,9 +18,9 @@ Transfer the generated SQL file to the local machine with Bitvise/SFTP. Do not c
 On the local machine:
 
 ```powershell
-createdb -U postgres buca_local
-psql -U postgres -d buca_local -f .\buca_live_YYYYMMDD_HHMMSS.sql
-psql -U postgres -d buca_local -f .\data\seed-local-admin.sql
+createdb -U postgres hub_local
+psql -U postgres -d hub_local -f .\hub_live_YYYYMMDD_HHMMSS.sql
+psql -U postgres -d hub_local -f .\data\seed-local-admin.sql
 ```
 
 The local seed resets only the local admin to the test credentials below. Delete the dump after restore or keep it outside the repository because it contains private journal data and password hashes.
@@ -28,7 +28,7 @@ The local seed resets only the local admin to the test credentials below. Delete
 When a local PostgreSQL database is available, create the local admin with:
 
 ```powershell
-psql -U buca_user -d buca -f data/seed-local-admin.sql
+psql -U hub_user -d hub -f data/seed-local-admin.sql
 ```
 
 Local credentials:

@@ -1,5 +1,5 @@
 // ============================================
-// BUCA REGISTER MODAL
+// HUB REGISTER MODAL
 // ============================================
 // Handles registration modal UI, validation,
 // and API call to /api/auth/register.

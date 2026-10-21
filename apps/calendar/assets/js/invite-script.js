@@ -1,5 +1,5 @@
 // ============================================
-// BUCA INVITE MANAGEMENT (Admin only)
+// HUB INVITE MANAGEMENT (Admin only)
 // ============================================
 // Handles invite generation, listing, and revocation.
 // Only accessible when currentUser.role === "admin".

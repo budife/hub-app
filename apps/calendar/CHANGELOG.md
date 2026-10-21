@@ -37,9 +37,9 @@ Tambahkan perubahan terbaru di baris paling atas. Setiap commit wajib menambahka
 | 2026-06-23 | v0.0.14 | Menambahkan container Nginx untuk frontend. |
 | 2026-06-23 | v0.0.13 | Memperbaiki networking Compose production. |
 | 2026-06-23 | v0.0.12 | Menambahkan database init dan setup Compose lokal. |
-| 2026-06-23 | v0.0.11 | Menambahkan scaffold backend buca dan dokumentasi proyek. |
+| 2026-06-23 | v0.0.11 | Menambahkan scaffold backend hub dan dokumentasi proyek. |
 | 2026-06-23 | v0.0.10 | Menambahkan scaffold backend dan merapikan struktur proyek. |
-| 2026-06-23 | v0.0.09 | Commit awal proyek buca. |
+| 2026-06-23 | v0.0.09 | Commit awal proyek hub. |
 | 2026-04-03 | v0.0.08 | Pembaruan proyek. |
 | 2026-04-02 | v0.0.07 | Pembaruan proyek. |
 | 2026-04-02 | v0.0.06 | Pembaruan proyek. |

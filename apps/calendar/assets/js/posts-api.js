@@ -1,5 +1,5 @@
 // ============================================
-// BUCA POSTS API CLIENT
+// HUB POSTS API CLIENT
 // ============================================
 // Wrapper around the backend /api/posts endpoints.
 // Falls back to localStorage on network error.

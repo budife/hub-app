@@ -1,7 +1,7 @@
 {
-  "name": "buca-api",
+  "name": "hub-api",
   "version": "1.0.0",
-  "description": "buca backend API",
+  "description": "hub backend API",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",

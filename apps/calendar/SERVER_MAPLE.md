@@ -2,7 +2,7 @@
 
 ## Overview
 
-Maple is an Oracle Cloud VM that hosts all buca services. This document covers the server configuration and how buca integrates into the existing infrastructure.
+Maple is an Oracle Cloud VM that hosts all hub services. This document covers the server configuration and how hub integrates into the existing infrastructure.
 
 ## Server Specifications
 
@@ -27,15 +27,15 @@ The following services are already running on maple:
 | Nginx Proxy Manager | Running |
 | Other compose projects | `/home/budd/compose/` |
 
-## buca Integration
+## hub Integration
 
-buca will be deployed within the existing compose infrastructure at `/home/budd/compose/`.
+hub will be deployed within the existing compose infrastructure at `/home/budd/compose/`.
 
 ### Directory Layout
 
 ```
 /home/budd/compose/
-├── buca/                       # buca project
+├── hub/                       # hub project
 │   ├── docker-compose.yml
 │   ├── .env
 │   ├── frontend/               # Static HTML/JS/CSS
@@ -54,34 +54,34 @@ buca will be deployed within the existing compose infrastructure at `/home/budd/
 ### Storage Directories
 
 ```bash
-sudo mkdir -p /storage/buca/uploads
-sudo mkdir -p /storage/buca/timeline
-sudo mkdir -p /storage/buca/avatars
-sudo mkdir -p /storage/buca/temp
-sudo chown -R 1000:1000 /storage/buca
-sudo chmod -R 755 /storage/buca
+sudo mkdir -p /storage/hub/uploads
+sudo mkdir -p /storage/hub/timeline
+sudo mkdir -p /storage/hub/avatars
+sudo mkdir -p /storage/hub/temp
+sudo chown -R 1000:1000 /storage/hub
+sudo chmod -R 755 /storage/hub
 ```
 
 ### Backup Directory
 
 ```bash
-sudo mkdir -p /backups/buca/db
-sudo mkdir -p /backups/buca/uploads
+sudo mkdir -p /backups/hub/db
+sudo mkdir -p /backups/hub/uploads
 ```
 
 ## DNS Configuration
 
 | Type | Name | Value |
 |------|------|-------|
-| A | `buca` | `<maple-public-ip>` |
-| A | `api.buca` | `<maple-public-ip>` |
+| A | `hub` | `<maple-public-ip>` |
+| A | `api.hub` | `<maple-public-ip>` |
 
 ## Nginx Proxy Manager Configuration
 
 ### Frontend Proxy Host
 
 ```
-Domain: buca.budd.my.id
+Domain: hub.budd.my.id
 Scheme: http
 Forward Hostname: 127.0.0.1
 Forward Port: 8080
@@ -92,7 +92,7 @@ SSL: Request SSL (Let's Encrypt)
 ### API Proxy Host
 
 ```
-Domain: api.buca.budd.my.id
+Domain: api.hub.budd.my.id
 Scheme: http
 Forward Hostname: 127.0.0.1
 Forward Port: 3001
@@ -104,8 +104,8 @@ SSL: Request SSL (Let's Encrypt)
 
 ```bash
 cd /home/budd/compose
-git clone https://github.com/budife/buca.git
-cd buca
+git clone https://github.com/budife/hub.git
+cd hub
 cp .env.example .env
 nano .env
 docker compose up -d
@@ -135,24 +135,24 @@ services:
 ## Backup Cron Jobs
 
 ```bash
-mkdir -p /home/budd/compose/buca/scripts
-cat > /home/budd/compose/buca/scripts/backup-db.sh << 'EOF'
+mkdir -p /home/budd/compose/hub/scripts
+cat > /home/budd/compose/hub/scripts/backup-db.sh << 'EOF'
 #!/bin/bash
-BACKUP_DIR="/backups/buca/db"
+BACKUP_DIR="/backups/hub/db"
 DATE=$(date +%Y%m%d_%H%M%S)
-docker exec buca-postgres pg_dump -U buca_user buca > "$BACKUP_DIR/buca_$DATE.sql"
-find "$BACKUP_DIR" -name "buca_*.sql" -mtime +7 -delete
+docker exec hub-postgres pg_dump -U hub_user hub > "$BACKUP_DIR/hub_$DATE.sql"
+find "$BACKUP_DIR" -name "hub_*.sql" -mtime +7 -delete
 EOF
-cat > /home/budd/compose/buca/scripts/backup-uploads.sh << 'EOF'
+cat > /home/budd/compose/hub/scripts/backup-uploads.sh << 'EOF'
 #!/bin/bash
-BACKUP_DIR="/backups/buca/uploads"
+BACKUP_DIR="/backups/hub/uploads"
 DATE=$(date +%Y%m%d)
-tar -czf "$BACKUP_DIR/uploads_$DATE.tar.gz" /storage/buca/uploads/
+tar -czf "$BACKUP_DIR/uploads_$DATE.tar.gz" /storage/hub/uploads/
 find "$BACKUP_DIR" -name "uploads_*.tar.gz" -mtime +30 -delete
 EOF
-chmod +x /home/budd/compose/buca/scripts/*.sh
-(crontab -l 2>/dev/null; echo "0 2 * * * /home/budd/compose/buca/scripts/backup-db.sh") | crontab -
-(crontab -l 2>/dev/null; echo "0 3 * * * /home/budd/compose/buca/scripts/backup-uploads.sh") | crontab -
+chmod +x /home/budd/compose/hub/scripts/*.sh
+(crontab -l 2>/dev/null; echo "0 2 * * * /home/budd/compose/hub/scripts/backup-db.sh") | crontab -
+(crontab -l 2>/dev/null; echo "0 3 * * * /home/budd/compose/hub/scripts/backup-uploads.sh") | crontab -
 ```
 
 ## Firewall
@@ -169,9 +169,9 @@ Also configure Oracle Cloud Security Lists.
 
 ```bash
 #!/bin/bash
-# /home/budd/compose/buca/scripts/health-check.sh
-if curl -f -s https://api.buca.budd.my.id/api/health > /dev/null; then echo "API: OK"; else echo "API: DOWN"; fi
-if curl -f -s https://buca.budd.my.id > /dev/null; then echo "Frontend: OK"; else echo "Frontend: DOWN"; fi
-if docker exec buca-postgres pg_isready -U buca_user > /dev/null; then echo "PostgreSQL: OK"; else echo "PostgreSQL: DOWN"; fi
-DISK_USAGE=$(df -h /storage/buca | tail -1 | awk '{print $5}' | sed 's/%//')
+# /home/budd/compose/hub/scripts/health-check.sh
+if curl -f -s https://api.hub.budd.my.id/api/health > /dev/null; then echo "API: OK"; else echo "API: DOWN"; fi
+if curl -f -s https://hub.budd.my.id > /dev/null; then echo "Frontend: OK"; else echo "Frontend: DOWN"; fi
+if docker exec hub-postgres pg_isready -U hub_user > /dev/null; then echo "PostgreSQL: OK"; else echo "PostgreSQL: DOWN"; fi
+DISK_USAGE=$(df -h /storage/hub | tail -1 | awk '{print $5}' | sed 's/%//')
 if [ "$DISK_USAGE" -gt 80 ]; then echo "WARNING: Disk usage at ${DISK_USAGE}%"; fi

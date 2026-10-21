@@ -1,5 +1,5 @@
 // ============================================
-// BUCA AUTH SERVICE
+// HUB AUTH SERVICE
 // ============================================
 // Handles login, logout, token refresh, and session restore.
 // Stores accessToken and refreshToken in localStorage.

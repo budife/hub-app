@@ -12,10 +12,10 @@ services:
       - postgres_data:/var/lib/postgresql/data
     environment:
       POSTGRES_DB: hub
-      POSTGRES_USER: buca_user
+      POSTGRES_USER: hub_user
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U buca_user -d hub"]
+      test: ["CMD-SHELL", "pg_isready -U hub_user -d hub"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -40,7 +40,7 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: hub
-      DB_USER: buca_user
+      DB_USER: hub_user
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       FRONTEND_URL: https://hub.budd.my.id
       JWT_SECRET: ${JWT_SECRET:-dev-secret}

@@ -2,7 +2,7 @@
 
 ## Overview
 
-buca is a private couple journal application. Five independent core entities with optional linking. Calendar is not the single source of truth.
+hub is a private couple journal application. Five independent core entities with optional linking. Calendar is not the single source of truth.
 
 ## Core Architecture
 
@@ -101,7 +101,7 @@ Unchanged from previous design.
 ## File Structure
 
 ```
-buca/
+hub/
 ├── index.html               # Calendar
 ├── pages/
 │   ├── map.html             # Map + Places

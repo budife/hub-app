@@ -2,12 +2,12 @@
 
 ## Overview
 
-RESTful API for buca. Five independent entities with optional linking. Timeline is a read-only aggregator.
+RESTful API for hub. Five independent entities with optional linking. Timeline is a read-only aggregator.
 
 ## Base URL
 
 ```
-Production: https://api.buca.budd.my.id
+Production: https://api.hub.budd.my.id
 Development: http://localhost:3001
 ```
 

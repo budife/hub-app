@@ -36,9 +36,9 @@ async function requestReset(email) {
   await getTransporter().sendMail({
     from: config.smtp.from,
     to: user.email,
-    subject: 'Reset your buca password',
-    text: `Use this link to reset your buca password. It expires in 1 hour:\n\n${resetUrl}`,
-    html: `<p>Use the link below to reset your buca password. It expires in 1 hour.</p><p><a href="${resetUrl}">Reset password</a></p>`,
+    subject: 'Reset your hub password',
+    text: `Use this link to reset your hub password. It expires in 1 hour:\n\n${resetUrl}`,
+    html: `<p>Use the link below to reset your hub password. It expires in 1 hour.</p><p><a href="${resetUrl}">Reset password</a></p>`,
   });
   return GENERIC_MESSAGE;
 }

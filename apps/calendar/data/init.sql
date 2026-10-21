@@ -1,4 +1,4 @@
--- buca database initialization
+-- hub database initialization
 -- Based on DATABASE_SCHEMA.md
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

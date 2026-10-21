@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document outlines the complete plan to migrate buca from Supabase (BaaS) to self-hosted services running on the Oracle Cloud VM (maple).
+This document outlines the complete plan to migrate hub from Supabase (BaaS) to self-hosted services running on the Oracle Cloud VM (maple).
 
 ## Target Architecture
 
@@ -10,13 +10,13 @@ This document outlines the complete plan to migrate buca from Supabase (BaaS) to
 User
   │
   ▼
-buca.budd.my.id (Frontend - Static HTML/JS/CSS)
+hub.budd.my.id (Frontend - Static HTML/JS/CSS)
   │
   ▼
-api.buca.budd.my.id (Backend - Node.js + Express)
+api.hub.budd.my.id (Backend - Node.js + Express)
   │
   ├── PostgreSQL (Database)
-  └── Local Disk Storage (/storage/buca/uploads)
+  └── Local Disk Storage (/storage/hub/uploads)
 ```
 
 **All services run on maple via Docker Compose.**
@@ -76,7 +76,7 @@ Supabase Realtime is not currently used.
 - [ ] Export all data from Supabase (database + storage files)
 - [ ] Set up maple server (see SERVER_MAPLE.md)
 - [ ] Install Docker and Docker Compose on maple
-- [ ] Configure DNS: `buca.budd.my.id` → maple IP, `api.buca.budd.my.id` → maple IP
+- [ ] Configure DNS: `hub.budd.my.id` → maple IP, `api.hub.budd.my.id` → maple IP
 - [ ] Set up Nginx Proxy Manager
 
 ### Phase 1: Infrastructure Setup
@@ -86,7 +86,7 @@ Supabase Realtime is not currently used.
 - [ ] Set up Node.js API container
 - [ ] Set up Nginx for frontend
 - [ ] Configure Nginx Proxy Manager for both domains
-- [ ] Create storage directory: `/storage/buca/uploads`
+- [ ] Create storage directory: `/storage/hub/uploads`
 - [ ] Obtain SSL certificates via Let's Encrypt
 
 ### Phase 2: Data Migration
@@ -94,7 +94,7 @@ Supabase Realtime is not currently used.
 - [ ] Export all Supabase tables to CSV/JSON
 - [ ] Download all files from Supabase Storage bucket `moments`
 - [ ] Import data into local PostgreSQL
-- [ ] Upload files to `/storage/buca/uploads/`
+- [ ] Upload files to `/storage/hub/uploads/`
 - [ ] Update image URLs in database (replace Supabase URLs with local URLs)
 - [ ] Hash existing passwords with bcrypt (users will need to reset)
 - [ ] Migrate `trash` table data back into `moments` with `deleted_at` set
@@ -215,17 +215,17 @@ version: '3.8'
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: buca-postgres
+    container_name: hub-postgres
     restart: unless-stopped
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql
     environment:
-      POSTGRES_DB: buca
-      POSTGRES_USER: buca_user
+      POSTGRES_DB: hub
+      POSTGRES_USER: hub_user
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U buca_user -d buca"]
+      test: ["CMD-SHELL", "pg_isready -U hub_user -d hub"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -238,25 +238,25 @@ services:
     build:
       context: ./api
       dockerfile: Dockerfile
-    container_name: buca-api
+    container_name: hub-api
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
-      - storage_data:/storage/buca
+      - storage_data:/storage/hub
     environment:
       NODE_ENV: production
       DB_HOST: postgres
       DB_PORT: 5432
-      DB_NAME: buca
-      DB_USER: buca_user
+      DB_NAME: hub
+      DB_USER: hub_user
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
       JWT_ACCESS_EXPIRY: 900
       JWT_REFRESH_EXPIRY: 604800
-      STORAGE_ROOT: /storage/buca
-      FRONTEND_URL: https://buca.budd.my.id
+      STORAGE_ROOT: /storage/hub
+      FRONTEND_URL: https://hub.budd.my.id
     ports:
       - "127.0.0.1:3001:3001"
     deploy:
@@ -266,7 +266,7 @@ services:
 
   frontend:
     image: nginx:alpine
-    container_name: buca-frontend
+    container_name: hub-frontend
     restart: unless-stopped
     volumes:
       - ./frontend:/usr/share/nginx/html:ro

@@ -24,7 +24,7 @@ const { data } = supabaseClient
 ### Directory Structure
 
 ```
-/storage/buca/
+/storage/hub/
 ├── uploads/
 │   ├── 2026/
 │   │   ├── 01/
@@ -76,7 +76,7 @@ API Server
   │
   ├── 4. Validate file type & size
   ├── 5. Generate filename
-  ├── 6. Save to /storage/buca/uploads/{year}/{month}/
+  ├── 6. Save to /storage/hub/uploads/{year}/{month}/
   ├── 7. Insert record into moment_images table
   ├── 8. Return { url, id, filename }
   │
@@ -105,7 +105,7 @@ Response (200):
   "files": [
     {
       "id": "uuid",
-      "url": "https://api.buca.budd.my.id/uploads/2026/06/20260612-143022_001-a1b2c3d4.jpg",
+      "url": "https://api.hub.budd.my.id/uploads/2026/06/20260612-143022_001-a1b2c3d4.jpg",
       "filename": "photo.jpg",
       "size": 524288,
       "mimeType": "image/jpeg"
@@ -137,7 +137,7 @@ Response (200):
 ```nginx
 # Serve uploaded files directly via Nginx (bypass Node.js)
 location /uploads/ {
-    alias /storage/buca/uploads/;
+    alias /storage/hub/uploads/;
     expires 30d;
     add_header Cache-Control "public, immutable";
     add_header X-Content-Type-Options "nosniff";
@@ -263,10 +263,10 @@ curl -X GET "https://ttixkcfshplrkmomiwvg.supabase.co/storage/v1/object/moments"
 
 ```bash
 # Copy files to the server
-scp -r ./downloaded_images/ maple:/storage/buca/uploads/
+scp -r ./downloaded_images/ maple:/storage/hub/uploads/
 
 # Or use rsync
-rsync -avz ./downloaded_images/ maple:/storage/buca/uploads/
+rsync -avz ./downloaded_images/ maple:/storage/hub/uploads/
 ```
 
 ### Step 3: Update Database References
@@ -276,7 +276,7 @@ rsync -avz ./downloaded_images/ maple:/storage/buca/uploads/
 UPDATE moment_images 
 SET storage_path = REPLACE(storage_path, 
   'https://ttixkcfshplrkmomiwvg.supabase.co/storage/v1/object/public/moments/',
-  'https://api.buca.budd.my.id/uploads/'
+  'https://api.hub.budd.my.id/uploads/'
 );
 ```
 
@@ -289,7 +289,7 @@ The HTML content in `moments.content` contains `<img>` tags with Supabase URLs. 
 UPDATE moments 
 SET content = REPLACE(content,
   'https://ttixkcfshplrkmomiwvg.supabase.co/storage/v1/object/public/moments/',
-  'https://api.buca.budd.my.id/uploads/'
+  'https://api.hub.budd.my.id/uploads/'
 );
 ```
 
@@ -327,11 +327,11 @@ async function cleanupExpiredTrash() {
 ```bash
 #!/bin/bash
 # Daily backup script
-BACKUP_DIR="/backups/buca"
+BACKUP_DIR="/backups/hub"
 DATE=$(date +%Y%m%d)
 
 # Backup uploads
-tar -czf "$BACKUP_DIR/uploads_$DATE.tar.gz" /storage/buca/uploads/
+tar -czf "$BACKUP_DIR/uploads_$DATE.tar.gz" /storage/hub/uploads/
 
 # Keep last 30 days
 find "$BACKUP_DIR" -name "uploads_*.tar.gz" -mtime +30 -delete

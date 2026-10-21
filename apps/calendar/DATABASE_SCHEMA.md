@@ -2,7 +2,7 @@
 
 ## Overview
 
-PostgreSQL database for buca, running on maple. This schema replaces all Supabase tables.
+PostgreSQL database for hub, running on maple. This schema replaces all Supabase tables.
 
 ## Core Architecture Principle
 

@@ -6,7 +6,7 @@ const API = {
   baseURL: window.location.origin,
   
   getToken() {
-    return localStorage.getItem('buca_token');
+    return localStorage.getItem('hub_token');
   },
   
   getHeaders(includeAuth = true) {

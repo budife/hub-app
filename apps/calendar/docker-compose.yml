@@ -4,7 +4,7 @@ services:
   # PostgreSQL Database
   postgres:
     image: postgres:16-alpine
-    container_name: buca-postgres
+    container_name: hub-postgres
     restart: unless-stopped
     ports:
       - "127.0.0.1:5432:5432"
@@ -12,11 +12,11 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./data/init.sql:/docker-entrypoint-initdb.d/init.sql
     environment:
-      POSTGRES_DB: buca
-      POSTGRES_USER: buca_user
+      POSTGRES_DB: hub
+      POSTGRES_USER: hub_user
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U buca_user -d buca"]
+      test: ["CMD-SHELL", "pg_isready -U hub_user -d hub"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -28,7 +28,7 @@ services:
     build:
       context: ./api
       dockerfile: Dockerfile
-    container_name: buca-api
+    container_name: hub-api
     restart: unless-stopped
     ports:
       - "127.0.0.1:3001:3001"
@@ -40,8 +40,8 @@ services:
       PORT: ${PORT:-3001}
       DB_HOST: postgres
       DB_PORT: 5432
-      DB_NAME: buca
-      DB_USER: buca_user
+      DB_NAME: hub
+      DB_USER: hub_user
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8000}
       JWT_SECRET: ${JWT_SECRET:-dev-secret}
@@ -56,7 +56,7 @@ services:
   # Frontend (Nginx)
   frontend:
     image: nginx:alpine
-    container_name: buca-frontend
+    container_name: hub-frontend
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:80"
