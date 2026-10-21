@@ -9,9 +9,9 @@
  * Usage: npm run seed:admin
  */
 
-const bcrypt = require('bcrypt');
-const pool = require('../db/pool');
-const config = require('../config/env');
+import bcrypt from 'bcrypt';
+import pool from '../db/pool';
+import config from '../config/env';
 
 async function seedAdmin() {
   const password = config.defaultAdminPassword;

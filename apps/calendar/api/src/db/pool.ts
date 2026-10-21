@@ -1,5 +1,5 @@
-const { Pool } = require('pg');
-const config = require('../config/env');
+import { Pool } from 'pg';
+import config from '../config/env';
 
 const pool = new Pool({
   host: config.db.host,
@@ -12,8 +12,8 @@ const pool = new Pool({
   connectionTimeoutMillis: 5000,
 });
 
-pool.on('error', (err) => {
+pool.on('error', (err: Error) => {
   console.error('Unexpected PostgreSQL pool error:', err);
 });
 
-module.exports = pool;
+export default pool;

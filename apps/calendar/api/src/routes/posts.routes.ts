@@ -1,8 +1,8 @@
-const { Router } = require('express');
-const { asyncHandler } = require('../utils/async-handler');
-const postsController = require('../controllers/posts.controller');
-const authenticate = require('../middleware/authenticate');
-const optionalAuthenticate = require('../middleware/optional-authenticate');
+import { Router } from 'express';
+import { asyncHandler } from '../utils/async-handler';
+import postsController from '../controllers/posts.controller';
+import authenticate from '../middleware/authenticate';
+import optionalAuthenticate from '../middleware/optional-authenticate';
 
 const router = Router();
 
@@ -15,4 +15,4 @@ router.post('/', authenticate, asyncHandler(postsController.create));
 router.patch('/:id', authenticate, asyncHandler(postsController.update));
 router.delete('/:id', authenticate, asyncHandler(postsController.remove));
 
-module.exports = router;
+export default router;

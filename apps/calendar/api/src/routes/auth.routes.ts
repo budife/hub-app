@@ -1,7 +1,7 @@
-const { Router } = require('express');
-const { asyncHandler } = require('../utils/async-handler');
-const authController = require('../controllers/auth.controller');
-const authenticate = require('../middleware/authenticate');
+import { Router } from 'express';
+import { asyncHandler } from '../utils/async-handler';
+import authController from '../controllers/auth.controller';
+import authenticate from '../middleware/authenticate';
 
 const router = Router();
 
@@ -12,4 +12,4 @@ router.post('/logout', asyncHandler(authController.logout));
 router.post('/change-password', authenticate, asyncHandler(authController.changePassword));
 router.get('/me', authenticate, asyncHandler(authController.me));
 
-module.exports = router;
+export default router;

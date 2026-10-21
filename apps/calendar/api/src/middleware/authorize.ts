@@ -21,4 +21,4 @@ function authorize(...allowedRoles) {
   };
 }
 
-module.exports = authorize;
+export default authorize;

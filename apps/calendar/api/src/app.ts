@@ -1,15 +1,15 @@
-const express = require('express');
-const cors = require('cors');
-const helmet = require('helmet');
-const morgan = require('morgan');
-const cookieParser = require('cookie-parser');
-const rateLimit = require('express-rate-limit');
-const config = require('./config/env');
-const healthRoutes = require('./routes/health.routes');
-const authRoutes = require('./routes/auth.routes');
-const postsRoutes = require('./routes/posts.routes');
-const notFoundHandler = require('./middleware/not-found');
-const errorHandler = require('./middleware/error-handler');
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
+import config from './config/env';
+import healthRoutes from './routes/health.routes';
+import authRoutes from './routes/auth.routes';
+import postsRoutes from './routes/posts.routes';
+import notFoundHandler from './middleware/not-found';
+import errorHandler from './middleware/error-handler';
 
 const app = express();
 
@@ -70,4 +70,4 @@ app.use(notFoundHandler);
 // Error handler (must be last)
 app.use(errorHandler);
 
-module.exports = app;
+export default app;

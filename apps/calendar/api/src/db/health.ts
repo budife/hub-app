@@ -1,4 +1,4 @@
-const pool = require('./pool');
+import pool from './pool';
 
 async function checkDatabaseHealth() {
   try {
@@ -11,4 +11,5 @@ async function checkDatabaseHealth() {
   }
 }
 
-module.exports = { checkDatabaseHealth };
+export { checkDatabaseHealth };
+export default { checkDatabaseHealth };

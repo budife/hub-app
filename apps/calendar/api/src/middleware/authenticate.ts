@@ -1,4 +1,4 @@
-const { verifyAccessToken } = require('../utils/tokens');
+import { verifyAccessToken } from '../utils/tokens';
 
 function authenticate(req, res, next) {
   const authHeader = req.headers['authorization'];
@@ -21,4 +21,4 @@ function authenticate(req, res, next) {
   }
 }
 
-module.exports = authenticate;
+export default authenticate;

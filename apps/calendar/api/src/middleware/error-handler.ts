@@ -1,4 +1,4 @@
-const config = require('../config/env');
+import config from '../config/env';
 
 function errorHandler(err, req, res, next) {
   const statusCode = err.statusCode || 500;
@@ -17,4 +17,4 @@ function errorHandler(err, req, res, next) {
   });
 }
 
-module.exports = errorHandler;
+export default errorHandler;

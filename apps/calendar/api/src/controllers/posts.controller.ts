@@ -1,4 +1,4 @@
-const postsService = require('../services/posts.service');
+import postsService from '../services/posts.service';
 
 function getUserId(req) {
   return req.user ? req.user.sub : null;
@@ -29,4 +29,5 @@ async function remove(req, res) {
   res.json({ message: 'Post deleted successfully' });
 }
 
-module.exports = { list, getById, create, update, remove };
+export { list, getById, create, update, remove };
+export default { list, getById, create, update, remove };

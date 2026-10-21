@@ -1,4 +1,4 @@
-const postsRepo = require('../repositories/posts.repository');
+import postsRepo from '../repositories/posts.repository';
 
 async function listPosts(userId, query) {
   const { date, limit, offset } = query;
@@ -25,7 +25,7 @@ async function getPost(userId, postId) {
 
   if (!post) {
     const err = new Error('Post not found');
-    err.statusCode = 404;
+    (err as any).statusCode = 404;
     throw err;
   }
 
@@ -37,7 +37,7 @@ async function createPost(userId, body) {
 
   if (!dateKey || !title) {
     const err = new Error('dateKey and title are required');
-    err.statusCode = 400;
+    (err as any).statusCode = 400;
     throw err;
   }
 
@@ -57,7 +57,7 @@ async function updatePost(userId, postId, body, role) {
   const existing = await postsRepo.findById(postId);
   if (!existing) {
     const err = new Error('Post not found');
-    err.statusCode = 404;
+    (err as any).statusCode = 404;
     throw err;
   }
 
@@ -66,7 +66,7 @@ async function updatePost(userId, postId, body, role) {
 
   if (!isOwner && !isAdmin) {
     const err = new Error('Post not found');
-    err.statusCode = 404;
+    (err as any).statusCode = 404;
     throw err;
   }
 
@@ -76,7 +76,7 @@ async function updatePost(userId, postId, body, role) {
 
   if (!post) {
     const err = new Error('Post not found');
-    err.statusCode = 404;
+    (err as any).statusCode = 404;
     throw err;
   }
   return { data: post };
@@ -86,21 +86,22 @@ async function deletePost(userId, postId) {
   const existing = await postsRepo.findById(postId);
   if (!existing) {
     const err = new Error('Post not found');
-    err.statusCode = 404;
+    (err as any).statusCode = 404;
     throw err;
   }
   if (existing.user_id !== userId) {
     const err = new Error('Post not found');
-    err.statusCode = 404;
+    (err as any).statusCode = 404;
     throw err;
   }
 
   const post = await postsRepo.softDelete(postId, userId);
   if (!post) {
     const err = new Error('Post not found');
-    err.statusCode = 404;
+    (err as any).statusCode = 404;
     throw err;
   }
 }
 
-module.exports = { listPosts, getPost, createPost, updatePost, deletePost };
+export { listPosts, getPost, createPost, updatePost, deletePost };
+export default { listPosts, getPost, createPost, updatePost, deletePost };

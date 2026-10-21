@@ -1,4 +1,4 @@
-const pool = require('../db/pool');
+import pool from '../db/pool';
 
 const PUBLIC_COLUMNS = `
   id, user_id, date_key, title, content, loved_by,
@@ -11,7 +11,7 @@ const VALID_VISIBILITY = ['public', 'members'];
 function assertValidVisibility(value) {
   if (value !== undefined && !VALID_VISIBILITY.includes(value)) {
     const err = new Error('visibility must be "public" or "members"');
-    err.statusCode = 400;
+    (err as any).statusCode = 400;
     throw err;
   }
 }
@@ -259,15 +259,5 @@ async function softDelete(id, userId) {
   return result.rows[0] || null;
 }
 
-module.exports = {
-  findAllPublic,
-  findPublicById,
-  findAllForMember,
-  findVisibleById,
-  findAllByUser,
-  findById,
-  create,
-  update,
-  updateAny,
-  softDelete,
-};
+export { findAllPublic, findPublicById, findAllForMember, findVisibleById, findAllByUser, findById, create, update, updateAny, softDelete };
+export default { findAllPublic, findPublicById, findAllForMember, findVisibleById, findAllByUser, findById, create, update, updateAny, softDelete };

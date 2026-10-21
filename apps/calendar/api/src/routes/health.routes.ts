@@ -1,7 +1,7 @@
-const { Router } = require('express');
-const { asyncHandler } = require('../utils/async-handler');
-const { checkDatabaseHealth } = require('../db/health');
-const config = require('../config/env');
+import { Router } from 'express';
+import { asyncHandler } from '../utils/async-handler';
+import { checkDatabaseHealth } from '../db/health';
+import config from '../config/env';
 
 const router = Router();
 
@@ -20,4 +20,4 @@ router.get(
   })
 );
 
-module.exports = router;
+export default router;
