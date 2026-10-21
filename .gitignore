@@ -1,0 +1,23 @@
+# Secrets
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build / runtime
+uploads/
+storage/
+dist/
+build/
+
+# Backups / junk
+*.backup
+*.bak
+*.log
+
+# OS
+.DS_Store
