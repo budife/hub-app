@@ -1,6 +1,5 @@
 <script lang="ts">
   import { auth } from '../../lib/api';
-  import { goto } from '$app/navigation';
 
   let username = $state('');
   let password = $state('');
@@ -13,7 +12,7 @@
     loading = true;
     try {
       await auth.login(username, password);
-      goto('/');
+      window.location.assign('/');
     } catch (err: any) {
       error = err.message || 'Login failed';
     } finally {

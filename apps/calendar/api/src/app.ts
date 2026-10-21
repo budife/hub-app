@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import { serve } from '@hono/node-server';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import { secureHeaders } from 'hono/secure-headers';
 import config from './config/env';
-import { db } from './db/drizzle';
 
 import authRoutes from './routes/auth.routes';
 import postsRoutes from './routes/posts.routes';
@@ -35,20 +35,61 @@ app.use('*', cors({
 // Request logging
 if (config.isDev) app.use('*', logger());
 
-// Rate limiting for auth endpoints (simple in-memory)
-const authAttempts = new Map<string, { count: number; resetAt: number }>();
+// ---------------------------------------------------------------------------
+// Rate limiting — ONLY credential-guessing endpoints.
+// Read endpoints (GET /me) and logout are intentionally NOT limited: the UI
+// calls /me on every page load, so limiting it locks users out of their own UI.
+// ---------------------------------------------------------------------------
+const RATE_RULES: Record<string, { max: number; windowMs: number }> = {
+  'POST /login': { max: 30, windowMs: 15 * 60 * 1000 },
+  'POST /register': { max: 10, windowMs: 60 * 60 * 1000 },
+  'POST /refresh': { max: 120, windowMs: 15 * 60 * 1000 },
+  'POST /change-password': { max: 10, windowMs: 15 * 60 * 1000 },
+};
+
+const buckets = new Map<string, { count: number; resetAt: number }>();
+
+function clientIp(c: Context): string {
+  const xff = c.req.header('x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim();
+  return c.req.header('x-real-ip') || 'unknown';
+}
+
 app.use('/api/auth/*', async (c, next) => {
-  const ip = c.req.header('x-forwarded-for') || 'unknown';
-  const now = Date.now();
-  const entry = authAttempts.get(ip);
-  if (entry && entry.resetAt > now) {
-    if (entry.count >= 20) {
-      return c.json({ error: { code: 'RATE_LIMITED', message: 'Too many requests' } }, 429);
-    }
-    entry.count++;
-  } else {
-    authAttempts.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+  const sub = c.req.path.replace(/^\/api\/auth\//, '');
+  const routeKey = `${c.req.method} /${sub}`;
+  const rule = RATE_RULES[routeKey];
+
+  // Not a limited endpoint → pass through
+  if (!rule) {
+    await next();
+    return;
   }
+
+  const now = Date.now();
+  const bucketKey = `${clientIp(c)}|${routeKey}`;
+  let entry = buckets.get(bucketKey);
+
+  if (!entry || entry.resetAt <= now) {
+    entry = { count: 0, resetAt: now + rule.windowMs };
+    buckets.set(bucketKey, entry);
+  }
+  entry.count += 1;
+
+  if (entry.count > rule.max) {
+    const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+    c.header('Retry-After', String(retryAfter));
+    return c.json(
+      { error: { code: 'RATE_LIMITED', message: `Too many requests. Try again in ${retryAfter}s.` } },
+      429
+    );
+  }
+
+  // Opportunistic cleanup so the map cannot grow without bound
+  if (buckets.size > 5000) {
+    for (const [k, v] of buckets) if (v.resetAt <= now) buckets.delete(k);
+  }
+
   await next();
 });
 

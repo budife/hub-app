@@ -3,6 +3,7 @@
   import type { LayoutProps } from './$types';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
+  import { getUser, resetUser } from '../lib/auth';
 
   let { children }: LayoutProps = $props();
 
@@ -18,17 +19,18 @@
   ];
 
   async function checkAuth() {
-    try {
-      const res = await fetch('/api/auth/me', { credentials: 'include' });
-      user = res.ok ? (await res.json()).data : null;
-    } catch { user = null; }
-    finally { checked = true; }
+    user = await getUser();
+    checked = true;
   }
 
   async function logout() {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
-    user = null;
-    goto('/login');
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } finally {
+      resetUser();
+      user = null;
+      goto('/login');
+    }
   }
 
   onMount(checkAuth);

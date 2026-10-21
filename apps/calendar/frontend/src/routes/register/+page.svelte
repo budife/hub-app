@@ -1,6 +1,5 @@
 <script lang="ts">
   import { auth } from '../../lib/api';
-  import { goto } from '$app/navigation';
 
   let username = $state('');
   let password = $state('');
@@ -15,7 +14,7 @@
     try {
       await auth.register(username, password, displayName || username);
       await auth.login(username, password);
-      goto('/');
+      window.location.assign('/');
     } catch (err: any) {
       error = err.message || 'Registration failed';
     } finally {

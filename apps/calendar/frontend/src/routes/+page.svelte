@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { getUser } from '../lib/auth';
 
   type Moment = { id: string; title: string; content?: string; date: string; rating?: number; review?: string };
 
@@ -15,11 +16,11 @@
 
   onMount(async () => {
     try {
-      const [meRes, postsRes] = await Promise.all([
-        fetch('/api/auth/me', { credentials: 'include' }),
+      const [me, postsRes] = await Promise.all([
+        getUser(),
         fetch('/api/posts?limit=6', { credentials: 'include' }),
       ]);
-      if (meRes.ok) { const j = await meRes.json(); user = j.data; }
+      user = me;
       if (postsRes.ok) {
         const j = await postsRes.json();
         moments = (j.data || []).map((p: any) => ({
