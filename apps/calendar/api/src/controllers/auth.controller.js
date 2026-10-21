@@ -1,5 +1,4 @@
 const authService = require('../services/auth.service');
-const invitesService = require('../services/invites.service');
 
 async function login(req, res) {
   const { username, password } = req.body;
@@ -15,15 +14,15 @@ async function login(req, res) {
 }
 
 async function register(req, res) {
-  const { inviteCode, username, password, displayName } = req.body;
+  const { username, password, displayName } = req.body;
 
-  if (!inviteCode || !username || !password) {
+  if (!username || !password) {
     return res.status(400).json({
-      error: { code: 'VALIDATION_ERROR', message: 'inviteCode, username, and password are required' },
+      error: { code: 'VALIDATION_ERROR', message: 'Username and password are required' },
     });
   }
 
-  const user = await invitesService.registerWithInvite(inviteCode, username, password, displayName);
+  const user = await authService.register(username, password, displayName);
   res.status(201).json({ message: 'Registration successful', user });
 }
 

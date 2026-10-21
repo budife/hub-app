@@ -11,7 +11,6 @@ const REGISTER = (() => {
   const cancelRegisterBtn = document.getElementById('cancelRegister');
   const submitRegisterBtn = document.getElementById('submitRegister');
 
-  const inviteCodeInput = document.getElementById('regInviteCode');
   const usernameInput = document.getElementById('regUsername');
   const displayNameInput = document.getElementById('regDisplayName');
   const passwordInput = document.getElementById('regPassword');
@@ -36,7 +35,6 @@ const REGISTER = (() => {
   // --- Clear form ---
 
   function clearForm() {
-    if (inviteCodeInput) inviteCodeInput.value = '';
     if (usernameInput) usernameInput.value = '';
     if (displayNameInput) displayNameInput.value = '';
     if (passwordInput) passwordInput.value = '';
@@ -52,16 +50,11 @@ const REGISTER = (() => {
   // --- Validate ---
 
   function validate() {
-    const inviteCode = inviteCodeInput.value.trim();
     const username = usernameInput.value.trim();
     const displayName = displayNameInput.value.trim();
     const password = passwordInput.value;
     const confirmPassword = confirmPasswordInput.value;
 
-    if (!inviteCode) {
-      showError('Invite code is required');
-      return null;
-    }
     if (!username) {
       showError('Username is required');
       return null;
@@ -87,7 +80,7 @@ const REGISTER = (() => {
       return null;
     }
 
-    return { inviteCode, username, displayName, password };
+    return { username, displayName, password };
   }
 
   // --- Show error ---
@@ -132,7 +125,6 @@ const REGISTER = (() => {
 
     try {
       const body = {
-        inviteCode: fields.inviteCode,
         username: fields.username,
         password: fields.password,
         displayName: fields.displayName,

@@ -12,8 +12,7 @@ const API_CONFIG = {
   BASE_URL: window.location.origin,
   ENDPOINTS: {
     AUTH: '/api/auth',
-    POSTS: '/api/posts',
-    INVITES: '/api/invites'
+    POSTS: '/api/posts'
   }
 };
 

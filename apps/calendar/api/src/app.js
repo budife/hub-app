@@ -5,7 +5,6 @@ const morgan = require('morgan');
 const config = require('./config/env');
 const healthRoutes = require('./routes/health.routes');
 const authRoutes = require('./routes/auth.routes');
-const invitesRoutes = require('./routes/invites.routes');
 const postsRoutes = require('./routes/posts.routes');
 const notFoundHandler = require('./middleware/not-found');
 const errorHandler = require('./middleware/error-handler');
@@ -36,7 +35,6 @@ if (config.isDev) {
 // Routes
 app.use(healthRoutes);
 app.use('/api/auth', authRoutes);
-app.use('/api/invites', invitesRoutes);
 app.use('/api/posts', postsRoutes);
 
 // Not found handler (must be after all routes)

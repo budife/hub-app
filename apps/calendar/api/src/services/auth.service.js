@@ -157,4 +157,38 @@ async function getMe(userId) {
   return user;
 }
 
-module.exports = { login, refresh, logout, changePassword, getMe };
+async function register(username, password, displayName) {
+  if (!username || username.length < 3 || username.length > 50) {
+    const err = new Error('Username must be 3-50 characters');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (username !== username.toLowerCase()) {
+    const err = new Error('Username must be lowercase');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!password || password.length < 8) {
+    const err = new Error('Password must be at least 8 characters');
+    err.statusCode = 400;
+    throw err;
+  }
+  const existingUser = await usersRepo.findByUsername(username);
+  if (existingUser) {
+    const err = new Error('Username is already taken');
+    err.statusCode = 409;
+    throw err;
+  }
+  const passwordHash = await bcrypt.hash(password, 12);
+  const pool = require('../db/pool');
+  const result = await pool.query(
+    `INSERT INTO users (username, display_name, role, password_hash)
+     VALUES ($1, $2, 'member', $3)
+     RETURNING id, username, display_name, role, created_at`,
+    [username, displayName || username, passwordHash]
+  );
+  const user = result.rows[0];
+  return { id: user.id, username: user.username, displayName: user.display_name, role: user.role };
+}
+
+module.exports = { login, register, refresh, logout, changePassword, getMe };
