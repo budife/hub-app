@@ -13,7 +13,7 @@ router.get(
 
     res.status(statusCode).json({
       status: dbHealthy ? 'ok' : 'degraded',
-      service: 'buca-api',
+      service: 'hub-api',
       database: dbHealthy ? 'ok' : 'unreachable',
       timestamp: new Date().toISOString(),
     });
