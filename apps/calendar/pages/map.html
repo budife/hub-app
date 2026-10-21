@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Map - Pin Your Places</title>
+    
+    <!-- Preload critical resources -->
+    <link rel="preload" href="../assets/css/map-style.css" as="style">
+    <link rel="preload" href="../assets/js/map-script.js" as="script">
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="../assets/css/map-style.css">
+    
+    <!-- Meta tags for SEO -->
+    <meta name="description" content="Pin and remember your favorite places with our interactive map">
+    <meta name="theme-color" content="#4285f4">
+</head>
+<body>
+    <!-- Header -->
+    <header class="header">
+        <button id="backBtn" class="back-btn" onclick="parent.closePanel('reviewPanel')">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M19 12H5M12 19l-7-7 7-7"/>
+            </svg>
+        </button>
+        <h1><i class="fas fa-map-marked-alt"></i> Pin Your Places</h1>
+        <button id="toggleSidebar" class="toggle-btn" aria-label="Toggle sidebar">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="3" y1="12" x2="21" y2="12"></line>
+                <line x1="3" y1="6" x2="21" y2="6"></line>
+                <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+        </button>
+    </header>
+
+    <!-- Main Container -->
+    <div class="container">
+        <!-- Sidebar -->
+        <aside id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h2><i class="fas fa-map-pin"></i> Saved Pins</h2>
+                <button id="clearAll" class="clear-btn">Clear All</button>
+            </div>
+            <div id="pinsList" class="pins-list">
+                <div class="no-pins">
+                    <div class="no-pins-icon"><i class="fas fa-map-pin"></i></div>
+                    <p>No pins yet. Click on the map to add pins!</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Map Container -->
+        <main class="map-container">
+            <div id="map"></div>
+        </main>
+    </div>
+
+    <!-- Modal for Adding Pin -->
+    <div id="pinModal" class="modal">
+        <div class="modal-content">
+            <span class="close">&times;</span>
+            <h2><i class="fas fa-map-pin"></i> Add New Pin</h2>
+            <form id="pinForm">
+                <div class="form-group">
+                    <label for="pinTitle">Title / Location Name *</label>
+                    <input type="text" id="pinTitle" required placeholder="Enter location name" maxlength="100">
+                    <small class="form-hint">Maximum 100 characters</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="pinDescription">Description / Review</label>
+                    <textarea id="pinDescription" rows="3" placeholder="Write your review or description" maxlength="500"></textarea>
+                    <small class="form-hint">Maximum 500 characters</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="pinImage">Photo</label>
+                    <input type="file" id="pinImage" accept="image/*" capture="environment">
+                    <div id="imagePreview" class="image-preview"></div>
+                    <small class="form-hint">Supported formats: JPG, PNG, GIF. Max size: 5MB</small>
+                </div>
+                
+                <div class="form-buttons">
+                    <button type="button" id="cancelPin" class="btn-cancel">Cancel</button>
+                    <button type="submit" class="btn-submit">Save Pin</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- Custom JS -->
+    <script src="../assets/js/map-script.js" defer></script>
+    
+    <!-- Service Worker Registration -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').catch(err => console.log('SW registration failed'));
+        }
+    </script>
+</body>
+</html>

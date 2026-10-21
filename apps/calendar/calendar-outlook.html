@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calendar - ECA</title>
+  <link rel="stylesheet" href="assets/css/outlook-calendar.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body>
+  
+  <!-- Top Toolbar -->
+  <header class="calendar-toolbar">
+    <div class="toolbar-left">
+      <button class="btn-primary" id="newEventBtn">
+        <i class="fas fa-plus"></i>
+        <span>New event</span>
+        <i class="fas fa-chevron-down"></i>
+      </button>
+    </div>
+    
+    <div class="toolbar-center">
+      <button class="view-btn" data-view="day">Day</button>
+      <button class="view-btn" data-view="workweek">Work week</button>
+      <button class="view-btn" data-view="week">Week</button>
+      <button class="view-btn active" data-view="month">Month</button>
+    </div>
+    
+    <div class="toolbar-right">
+      <button class="toolbar-btn" id="filterBtn">
+        <i class="fas fa-filter"></i>
+        <span>Filter</span>
+      </button>
+      <button class="toolbar-btn" id="printBtn">
+        <i class="fas fa-print"></i>
+        <span>Print</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="calendar-layout">
+    
+    <!-- Left Sidebar -->
+    <aside class="calendar-sidebar">
+      
+      <!-- Mini Calendar -->
+      <div class="mini-calendar">
+        <div class="mini-calendar-header">
+          <button class="mini-nav-btn" id="miniPrevBtn">
+            <i class="fas fa-chevron-left"></i>
+          </button>
+          <div class="mini-month-display" id="miniMonthDisplay"></div>
+          <button class="mini-nav-btn" id="miniNextBtn">
+            <i class="fas fa-chevron-right"></i>
+          </button>
+        </div>
+        
+        <div class="mini-weekdays">
+          <div class="mini-weekday">S</div>
+          <div class="mini-weekday">M</div>
+          <div class="mini-weekday">T</div>
+          <div class="mini-weekday">W</div>
+          <div class="mini-weekday">T</div>
+          <div class="mini-weekday">F</div>
+          <div class="mini-weekday">S</div>
+        </div>
+        
+        <div class="mini-dates" id="miniDates"></div>
+      </div>
+      
+      <!-- Add Calendar -->
+      <button class="add-calendar-btn">
+        <i class="fas fa-plus"></i>
+        <span>Add calendar</span>
+      </button>
+      
+      <!-- My Calendars -->
+      <div class="my-calendars">
+        <div class="section-header">
+          <span>My calendars</span>
+        </div>
+        <div class="calendar-list">
+          <label class="calendar-item">
+            <input type="checkbox" checked>
+            <span class="calendar-color" style="background: #0078d4"></span>
+            <span class="calendar-name">Calendar</span>
+          </label>
+        </div>
+      </div>
+      
+    </aside>
+
+    <!-- Main Calendar Area -->
+    <main class="calendar-main">
+      
+      <!-- Calendar Header -->
+      <div class="calendar-header">
+        <div class="calendar-nav">
+          <button class="nav-btn" id="todayBtn">
+            <i class="fas fa-calendar-day"></i>
+            <span>Today</span>
+          </button>
+          <button class="nav-btn-icon" id="prevMonthBtn">
+            <i class="fas fa-chevron-left"></i>
+          </button>
+          <button class="nav-btn-icon" id="nextMonthBtn">
+            <i class="fas fa-chevron-right"></i>
+          </button>
+          <div class="current-month" id="currentMonth"></div>
+        </div>
+      </div>
+      
+      <!-- Calendar Grid (Month View) -->
+      <div class="calendar-view" id="calendarView">
+        <div class="month-view" id="monthView">
+          <div class="weekday-headers">
+            <div class="weekday-header">Sunday</div>
+            <div class="weekday-header">Monday</div>
+            <div class="weekday-header">Tuesday</div>
+            <div class="weekday-header">Wednesday</div>
+            <div class="weekday-header">Thursday</div>
+            <div class="weekday-header">Friday</div>
+            <div class="weekday-header">Saturday</div>
+          </div>
+          <div class="calendar-grid" id="calendarGrid"></div>
+        </div>
+        
+        <!-- Week View (hidden by default) -->
+        <div class="week-view hidden" id="weekView">
+          <div class="week-header" id="weekHeader"></div>
+          <div class="week-grid" id="weekGrid"></div>
+        </div>
+        
+        <!-- Day View (hidden by default) -->
+        <div class="day-view hidden" id="dayView">
+          <div class="day-header" id="dayHeader"></div>
+          <div class="day-grid" id="dayGrid"></div>
+        </div>
+      </div>
+      
+    </main>
+  </div>
+
+  <!-- Event Modal -->
+  <div class="modal hidden" id="eventModal">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modalTitle">New event</h3>
+        <button class="modal-close" id="modalClose">
+          <i class="fas fa-times"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <form id="eventForm">
+          <div class="form-group">
+            <input type="text" id="eventTitle" class="form-control" placeholder="Add title" required>
+          </div>
+          
+          <div class="form-row">
+            <div class="form-group">
+              <label>Date</label>
+              <input type="date" id="eventDate" class="form-control" required>
+            </div>
+          </div>
+          
+          <div class="form-row">
+            <div class="form-group">
+              <label>Start</label>
+              <input type="time" id="eventStartTime" class="form-control">
+            </div>
+            <div class="form-group">
+              <label>End</label>
+              <input type="time" id="eventEndTime" class="form-control">
+            </div>
+          </div>
+          
+          <div class="form-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="eventAllDay">
+              <span>All day</span>
+            </label>
+          </div>
+          
+          <div class="form-group">
+            <label>Description</label>
+            <textarea id="eventDescription" class="form-control" rows="3"></textarea>
+          </div>
+          
+          <div class="form-group">
+            <label>Location</label>
+            <input type="text" id="eventLocation" class="form-control">
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-secondary" id="cancelBtn">Cancel</button>
+        <button class="btn-primary" id="saveEventBtn">Save</button>
+        <button class="btn-danger hidden" id="deleteEventBtn">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/js/config.js?v=2"></script>
+  <script src="assets/js/api.js?v=1"></script>
+  <script src="assets/js/auth-api.js?v=1"></script>
+  <script src="assets/js/outlook-calendar.js"></script>
+</body>
+</html>
