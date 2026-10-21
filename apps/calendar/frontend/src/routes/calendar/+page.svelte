@@ -146,7 +146,7 @@
 </script>
 
 <svelte:head>
-  <title>Calendar - ECA</title>
+  <title>Calendar - Hub</title>
   <link rel="stylesheet" href="/assets/css/outlook-calendar.css" />
 </svelte:head>
 

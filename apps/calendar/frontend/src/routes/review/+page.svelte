@@ -30,7 +30,7 @@
   });
 </script>
 
-<svelte:head><title>Reviews - Budd &amp; Eca</title></svelte:head>
+<svelte:head><title>Reviews - Hub</title></svelte:head>
 
 <div class="rv-app">
   <div class="content-wrapper">

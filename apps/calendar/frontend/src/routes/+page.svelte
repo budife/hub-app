@@ -38,10 +38,10 @@
   ];
 </script>
 
-<svelte:head><title>Budd &amp; Eca</title></svelte:head>
+<svelte:head><title>Hub</title></svelte:head>
 
 <section class="hero">
-  <h1>Budd <span class="amp">&amp;</span> Eca</h1>
+  <h1>Hub</h1>
   <p class="tagline">Our little corner of the internet — moments, places, and memories.</p>
   <div class="hero-actions">
     {#if user}
@@ -85,8 +85,7 @@
 <style>
   .hero { text-align: center; padding: 3rem 1rem 2rem; }
   .hero h1 { font-size: clamp(2.4rem, 6vw, 3.6rem); font-weight: 300; color: #a8738b; margin: 0 0 1rem; letter-spacing: -1px; }
-  .amp { color: #c9a0ae; }
-  .tagline { max-width: 46ch; margin: 0 auto; color: #7d5f6b; font-style: italic; line-height: 1.7; }
+    .tagline { max-width: 46ch; margin: 0 auto; color: #7d5f6b; font-style: italic; line-height: 1.7; }
   .hero-actions { margin-top: 1.5rem; display: flex; gap: 0.75rem; justify-content: center; align-items: center; flex-wrap: wrap; }
   .who { font-size: 0.9rem; color: #7d5f6b; }
   .btn { background: #a8738b; color: #fff; border: 0; border-radius: 999px; padding: 0.55rem 1.4rem; font-size: 0.9rem; text-decoration: none; cursor: pointer; }

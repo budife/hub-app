@@ -39,7 +39,7 @@
 </svelte:head>
 
 <nav class="navbar">
-  <a class="brand" href="/">Budd &amp; Eca</a>
+  <a class="brand" href="/">Hub</a>
   <div class="links">
     {#each links as l}
       <a href={l.href}>{l.label}</a>
