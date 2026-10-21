@@ -1,6 +1,8 @@
-import pool from '../db/pool';
+import { eq } from 'drizzle-orm';
+import { db } from '../db/drizzle';
+import { users } from '../db/schema/users';
 
-interface UserRow {
+export interface UserRow {
   id: string;
   username: string;
   display_name: string;
@@ -15,49 +17,41 @@ interface UserRow {
 }
 
 export async function findByUsername(username: string): Promise<UserRow | null> {
-  const result = await pool.query(
-    'SELECT id, username, display_name, password_hash, role, avatar_url, email, bio, is_active, last_login_at, created_at FROM users WHERE username = $1',
-    [username]
-  );
-  return result.rows[0] || null;
+  const rows = await db.select().from(users).where(eq(users.username, username)).limit(1);
+  if (!rows[0]) return null;
+  const r = rows[0] as any;
+  return { id: r.id, username: r.username, display_name: r.displayName, password_hash: r.passwordHash, role: r.role, avatar_url: r.avatarUrl, email: r.email, bio: r.bio, is_active: r.isActive, last_login_at: r.lastLoginAt, created_at: r.createdAt };
 }
 
 export async function findById(id: string): Promise<UserRow | null> {
-  const result = await pool.query(
-    'SELECT id, username, display_name, role, avatar_url, email, bio, is_active, last_login_at, created_at FROM users WHERE id = $1',
-    [id]
-  );
-  return result.rows[0] || null;
+  const rows = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  if (!rows[0]) return null;
+  const r = rows[0] as any;
+  return { id: r.id, username: r.username, display_name: r.displayName, password_hash: r.passwordHash, role: r.role, avatar_url: r.avatarUrl, email: r.email, bio: r.bio, is_active: r.isActive, last_login_at: r.lastLoginAt, created_at: r.createdAt };
 }
 
 export async function findByIdWithPassword(id: string): Promise<UserRow | null> {
-  const result = await pool.query(
-    'SELECT id, username, display_name, password_hash, role FROM users WHERE id = $1',
-    [id]
-  );
-  return result.rows[0] || null;
+  const rows = await db.select({ id: users.id, username: users.username, displayName: users.displayName, passwordHash: users.passwordHash, role: users.role, isActive: users.isActive }).from(users).where(eq(users.id, id)).limit(1);
+  if (!rows[0]) return null;
+  const r = rows[0] as any;
+  return { id: r.id, username: r.username, display_name: r.displayName, password_hash: r.passwordHash, role: r.role, is_active: r.isActive };
 }
 
 export async function updateLastLogin(id: string): Promise<void> {
-  await pool.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [id]);
+  await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, id));
 }
 
 export async function updatePassword(id: string, passwordHash: string): Promise<void> {
-  await pool.query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [passwordHash, id]);
+  await db.update(users).set({ passwordHash, updatedAt: new Date() }).where(eq(users.id, id));
 }
 
 export async function upsertAdmin(username: string, displayName: string, passwordHash: string) {
-  const result = await pool.query(
-    `INSERT INTO users (username, display_name, role, password_hash)
-     VALUES ($1, $2, 'admin', $3)
-     ON CONFLICT (username) DO UPDATE SET
-       password_hash = EXCLUDED.password_hash,
-       display_name = EXCLUDED.display_name,
-       updated_at = NOW()
-     RETURNING id, username, display_name, role`,
-    [username, displayName, passwordHash]
-  );
-  return result.rows[0];
+  const result = await db
+    .insert(users)
+    .values({ username, displayName, role: 'admin', passwordHash })
+    .onConflictDoUpdate({ target: users.username, set: { passwordHash, displayName, updatedAt: new Date() } })
+    .returning({ id: users.id, username: users.username, displayName: users.displayName, role: users.role });
+  return result[0];
 }
 
 export default {

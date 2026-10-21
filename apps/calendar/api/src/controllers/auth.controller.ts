@@ -25,6 +25,9 @@ export async function login(req: Request, res: Response) {
   const { username, password } = parsed.data;
 
   const result = await authService.login(username, password);
+  const cookieOpts = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, maxAge: 15 * 60 * 1000 };
+  res.cookie('access_token', result.accessToken, cookieOpts);
+  res.cookie('refresh_token', result.refreshToken, { ...cookieOpts, maxAge: 7 * 24 * 60 * 60 * 1000 });
   res.json(result);
 }
 
@@ -40,19 +43,23 @@ export async function register(req: Request, res: Response) {
 }
 
 export async function refresh(req: Request, res: Response) {
-  const { refreshToken } = req.body;
-
-  if (!refreshToken) {
-    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Refresh token is required' } });
+  const refreshTokenValue = req.body?.refreshToken || req.cookies?.refresh_token;
+  if (!refreshTokenValue) {
+    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Refresh token required' } });
   }
 
-  const result = await authService.refresh(refreshToken);
+  const result = await authService.refresh(refreshTokenValue);
+  const cookieOpts = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, maxAge: 15 * 60 * 1000 };
+  res.cookie('access_token', result.accessToken, cookieOpts);
+  res.cookie('refresh_token', result.refreshToken, { ...cookieOpts, maxAge: 7 * 24 * 60 * 60 * 1000 });
   res.json(result);
 }
 
 export async function logout(req: Request, res: Response) {
-  const { refreshToken } = req.body;
-  await authService.logout(refreshToken);
+  const refreshTokenValue = req.body?.refreshToken || req.cookies?.refresh_token;
+  await authService.logout(refreshTokenValue);
+  res.clearCookie('access_token');
+  res.clearCookie('refresh_token');
   res.json({ message: 'Logged out successfully' });
 }
 

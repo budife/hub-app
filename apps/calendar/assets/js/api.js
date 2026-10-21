@@ -5,29 +5,15 @@
 const API = {
   baseURL: window.location.origin,
   
-  getToken() {
-    return localStorage.getItem('hub_token');
-  },
-  
   getHeaders(includeAuth = true) {
-    const headers = {
-      'Content-Type': 'application/json'
-    };
-    
-    if (includeAuth) {
-      const token = this.getToken();
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-    }
-    
-    return headers;
+    return { 'Content-Type': 'application/json' };
   },
   
   async request(endpoint, options = {}) {
     const url = `${this.baseURL}${endpoint}`;
     const config = {
       ...options,
+      credentials: 'include',
       headers: {
         ...this.getHeaders(options.auth !== false),
         ...options.headers

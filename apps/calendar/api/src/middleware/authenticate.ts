@@ -1,8 +1,7 @@
 import { verifyAccessToken } from '../utils/tokens';
 
-function authenticate(req, res, next) {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+function authenticate(req: any, res: any, next: any) {
+  const token = req.cookies?.access_token || (req.headers['authorization'] && req.headers['authorization'].split(' ')[1]);
 
   if (!token) {
     return res.status(401).json({
