@@ -5,6 +5,7 @@
     id: string; title: string; date: string; content?: string;
     startTime?: string | null; endTime?: string | null;
     allDay: boolean; location?: string; color: string;
+    rating?: number | null; review?: string | null;
   };
 
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -19,7 +20,7 @@
   let editingId = $state<string | null>(null);
   let error = $state('');
 
-  let form = $state({ title: '', date: '', startTime: '', endTime: '', allDay: true, description: '' });
+  let form = $state({ title: '', date: '', startTime: '', endTime: '', allDay: true, description: '', rating: '', review: '' });
 
   const fmt = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -35,6 +36,7 @@
         id: p.id, title: p.title, date: p.date_key || p.dateKey, content: p.content || '',
         startTime: p.time || null, endTime: p.end_time || null,
         allDay: !p.time, location: p.location || '', color: '#0078d4',
+        rating: p.rating ?? null, review: p.review ?? null,
       }));
     } catch { events = []; }
   }
@@ -82,7 +84,7 @@
     if (date) selectedDate = new Date(date);
     editingId = null;
     error = '';
-    form = { title: '', date: fmt(selectedDate), startTime: '', endTime: '', allDay: true, description: '' };
+    form = { title: '', date: fmt(selectedDate), startTime: '', endTime: '', allDay: true, description: '', rating: '', review: '' };
     modalOpen = true;
   }
 
@@ -94,6 +96,8 @@
       title: ev.title, date: ev.date,
       startTime: ev.startTime || '', endTime: ev.endTime || '',
       allDay: ev.allDay, description: ev.content || '',
+      rating: (ev as any).rating ? String((ev as any).rating) : '',
+      review: (ev as any).review || '',
     };
     modalOpen = true;
   }
@@ -108,6 +112,8 @@
       content: form.description,
       time: form.allDay ? null : form.startTime || null,
       end_time: form.allDay ? null : form.endTime || null,
+      rating: form.rating ? Number(form.rating) : null,
+      review: form.review.trim() || null,
     };
     const url = editingId ? `/api/posts/${editingId}` : '/api/posts';
     const method = editingId ? 'PATCH' : 'POST';
@@ -292,6 +298,23 @@
         <div class="form-group">
           <label>Description</label>
           <textarea class="form-control" rows="3" bind:value={form.description}></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Rating (opsional)</label>
+            <select class="form-control" bind:value={form.rating}>
+              <option value="">—</option>
+              <option value="1">★ 1</option>
+              <option value="2">★ 2</option>
+              <option value="3">★ 3</option>
+              <option value="4">★ 4</option>
+              <option value="5">★ 5</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Review (opsional)</label>
+          <textarea class="form-control" rows="3" placeholder="Cerita / ulasan tempat..." bind:value={form.review}></textarea>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn-secondary" onclick={() => (modalOpen = false)}>Cancel</button>

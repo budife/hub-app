@@ -52,7 +52,7 @@ services:
       - default
       - proxy
 
-  # Frontend (Nginx)
+  # Frontend (Nginx) — reverse proxy + Happy-Valentine static app
   frontend:
     image: nginx:alpine
     container_name: hub-frontend
@@ -60,11 +60,6 @@ services:
     ports:
       - "127.0.0.1:8090:80"
     volumes:
-      - ./index.html:/usr/share/nginx/html/index.html:ro
-      - ./apps/calendar/index.html:/usr/share/nginx/html/apps/calendar/index.html:ro
-      - ./apps/calendar/calendar-outlook.html:/usr/share/nginx/html/apps/calendar/calendar-outlook.html:ro
-      - ./apps/calendar/assets:/usr/share/nginx/html/apps/calendar/assets:ro
-      - ./apps/calendar/pages:/usr/share/nginx/html/apps/calendar/pages:ro
       - ./apps/Happy-Valentine-2026:/usr/share/nginx/html/apps/Happy-Valentine-2026:ro
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     networks:

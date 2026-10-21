@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { goto } from '$app/navigation';
 
   type Moment = { id: string; title: string; content?: string; date: string; rating?: number; review?: string };
 
@@ -31,12 +30,6 @@
     } finally { loading = false; }
   });
 
-  async function logout() {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
-    user = null;
-    goto('/login');
-  }
-
   const cards = [
     { href: '/calendar', title: 'Calendar', text: 'Track our daily moments and memories', icon: '📅' },
     { href: '/timeline', title: 'Timeline', text: 'Chronological journey of our story', icon: '🧵' },
@@ -53,7 +46,6 @@
   <div class="hero-actions">
     {#if user}
       <span class="who">Signed in as <strong>{user.display_name || user.username}</strong></span>
-      <button class="btn ghost" onclick={logout}>Logout</button>
     {:else}
       <a class="btn" href="/login">Login</a>
       <a class="btn ghost" href="/register">Register</a>
