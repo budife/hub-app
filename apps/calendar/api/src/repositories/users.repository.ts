@@ -45,6 +45,14 @@ export async function updatePassword(id: string, passwordHash: string): Promise<
   await db.update(users).set({ passwordHash, updatedAt: new Date() }).where(eq(users.id, id));
 }
 
+export async function createUser(username: string, displayName: string, passwordHash: string) {
+  const result = await db
+    .insert(users)
+    .values({ username, displayName, role: 'member', passwordHash })
+    .returning({ id: users.id, username: users.username, displayName: users.displayName, role: users.role, createdAt: users.createdAt });
+  return result[0];
+}
+
 export async function upsertAdmin(username: string, displayName: string, passwordHash: string) {
   const result = await db
     .insert(users)
@@ -60,5 +68,6 @@ export default {
   findByIdWithPassword,
   updateLastLogin,
   updatePassword,
+  createUser,
   upsertAdmin,
 };

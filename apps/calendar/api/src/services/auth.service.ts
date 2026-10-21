@@ -1,5 +1,4 @@
 import bcrypt from 'bcrypt';
-import pool from '../db/pool';
 import usersRepo from '../repositories/users.repository';
 import refreshTokensRepo from '../repositories/refresh-tokens.repository';
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken, hashToken } from '../utils/tokens';
@@ -97,13 +96,13 @@ export async function refresh(refreshTokenValue: string) {
     throw err;
   }
 
-  if (stored.revoked_at) {
+  if (stored.revokedAt) {
     const err = new Error('Refresh token has been revoked');
     (err as any).statusCode = 401;
     throw err;
   }
 
-  if (new Date(stored.expires_at) < new Date()) {
+  if (new Date(stored.expiresAt) < new Date()) {
     const err = new Error('Refresh token has expired');
     (err as any).statusCode = 401;
     throw err;
@@ -141,7 +140,7 @@ export async function logout(refreshTokenValue: string) {
   const tokenHash = hashToken(refreshTokenValue);
   const stored = await refreshTokensRepo.findByHash(tokenHash);
 
-  if (stored && !stored.revoked_at) {
+  if (stored && !stored.revokedAt) {
     await refreshTokensRepo.revoke(stored.id);
   }
 }
@@ -210,14 +209,8 @@ export async function register(username: string, password: string, displayName?:
     throw err;
   }
   const passwordHash = await bcrypt.hash(password, 12);
-  const result = await pool.query(
-    `INSERT INTO users (username, display_name, role, password_hash)
-     VALUES ($1, $2, 'member', $3)
-     RETURNING id, username, display_name, role, created_at`,
-    [username, displayName || username, passwordHash]
-  );
-  const user = result.rows[0];
-  return { id: user.id, username: user.username, displayName: user.display_name, role: user.role };
+  const user = await usersRepo.createUser(username, displayName || username, passwordHash);
+  return { id: user.id, username: user.username, displayName: user.displayName, role: user.role };
 }
 
 export default { login, register, refresh, logout, changePassword, getMe };
