@@ -1,26 +1,34 @@
+const { z } = require('zod');
 const authService = require('../services/auth.service');
 
-async function login(req, res) {
-  const { username, password } = req.body;
+const registerSchema = z.object({
+  username: z.string().min(3).max(50),
+  password: z.string().min(8),
+  displayName: z.string().optional(),
+});
 
-  if (!username || !password) {
-    return res.status(400).json({
-      error: { code: 'VALIDATION_ERROR', message: 'Username and password are required' },
-    });
+const loginSchema = z.object({
+  username: z.string().min(1),
+  password: z.string().min(1),
+});
+
+async function login(req, res) {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input' } });
   }
+  const { username, password } = parsed.data;
 
   const result = await authService.login(username, password);
   res.json(result);
 }
 
 async function register(req, res) {
-  const { username, password, displayName } = req.body;
-
-  if (!username || !password) {
-    return res.status(400).json({
-      error: { code: 'VALIDATION_ERROR', message: 'Username and password are required' },
-    });
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input' } });
   }
+  const { username, password, displayName } = parsed.data;
 
   const user = await authService.register(username, password, displayName);
   res.status(201).json({ message: 'Registration successful', user });
