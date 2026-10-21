@@ -1,5 +1,23 @@
 import postsRepo from '../repositories/posts.repository';
 
+// Drizzle returns camelCase; legacy clients expect snake_case. Emit both.
+function serialize(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    user_id: row.userId,
+    date_key: row.dateKey,
+    loved_by: row.lovedBy,
+    deleted_at: row.deletedAt,
+    deleted_by: row.deletedBy,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+    edited_by: row.editedBy,
+    edited_at: row.editedAt,
+    location_place_id: row.locationPlaceId,
+  };
+}
+
 async function listPosts(userId, query) {
   const { date, limit, offset } = query;
   const paginatedLimit = Math.min(parseInt(limit, 10) || 50, 100);
@@ -10,7 +28,7 @@ async function listPosts(userId, query) {
     : await postsRepo.findAllPublic({ date, limit: paginatedLimit, offset: paginatedOffset });
 
   return {
-    data: result.rows,
+    data: result.rows.map(serialize),
     pagination: {
       limit: paginatedLimit,
       offset: paginatedOffset,
@@ -29,11 +47,12 @@ async function getPost(userId, postId) {
     throw err;
   }
 
-  return { data: post };
+  return { data: serialize(post) };
 }
 
 async function createPost(userId, body) {
-  const { dateKey, title, content, lovedBy, visibility } = body;
+  const dateKey = body.dateKey || body.date_key;
+  const { title, content, lovedBy, visibility, rating, review } = body;
 
   if (!dateKey || !title) {
     const err = new Error('dateKey and title are required');
@@ -47,12 +66,14 @@ async function createPost(userId, body) {
     content: content || null,
     lovedBy: lovedBy || null,
     visibility: visibility || 'public',
+    rating: rating ?? null,
+    review: review ?? null,
   });
-  return { data: post };
+  return { data: serialize(post) };
 }
 
 async function updatePost(userId, postId, body, role) {
-  const { title, content, lovedBy, pinned, visibility } = body;
+  const { title, content, lovedBy, pinned, visibility, rating, review } = body;
 
   const existing = await postsRepo.findById(postId);
   if (!existing) {
@@ -62,7 +83,7 @@ async function updatePost(userId, postId, body, role) {
   }
 
   const isAdmin = role === 'admin';
-  const isOwner = existing.user_id === userId;
+  const isOwner = existing.userId === userId;
 
   if (!isOwner && !isAdmin) {
     const err = new Error('Post not found');
@@ -71,15 +92,15 @@ async function updatePost(userId, postId, body, role) {
   }
 
   const post = isAdmin && !isOwner
-    ? await postsRepo.updateAny(postId, userId, { title, content, lovedBy, pinned, visibility })
-    : await postsRepo.update(postId, userId, { title, content, lovedBy, pinned, visibility });
+    ? await postsRepo.updateAny(postId, userId, { title, content, lovedBy, pinned, visibility, rating, review })
+    : await postsRepo.update(postId, userId, { title, content, lovedBy, pinned, visibility, rating, review });
 
   if (!post) {
     const err = new Error('Post not found');
     (err as any).statusCode = 404;
     throw err;
   }
-  return { data: post };
+  return { data: serialize(post) };
 }
 
 async function deletePost(userId, postId) {
@@ -89,7 +110,7 @@ async function deletePost(userId, postId) {
     (err as any).statusCode = 404;
     throw err;
   }
-  if (existing.user_id !== userId) {
+  if (existing.userId !== userId) {
     const err = new Error('Post not found');
     (err as any).statusCode = 404;
     throw err;
