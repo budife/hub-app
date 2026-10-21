@@ -5,7 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Budd & Eca</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <style>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+    <script>
+    (function() {
+      if (localStorage.getItem('hub_dark') === '1') document.documentElement.classList.add('dark');
+    })();
+  </script>
+  <style>
+    .dark body { background: #1a1a2e; color: #e0e0e0; }
+    .dark .sidebar { background: #16213e; }
+    .dark .content-card { background: #1f2937; color: #e0e0e0; }
+    .dark .section-title { color: #ff85a1; }
+  </style>
+  <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         
         body {
@@ -459,6 +474,22 @@
             .content-wrapper { padding: 24px; }
         }
     </style>
+    <script>
+      document.addEventListener('DOMContentLoaded', function() {
+      if (!btn) return;
+      const apply = (dark) => {
+        document.documentElement.classList.toggle('dark', dark);
+        btn.querySelector('i').className = dark ? 'fas fa-sun' : 'fas fa-moon';
+        btn.querySelector('span').textContent = dark ? 'Light mode' : 'Dark mode';
+      };
+      apply(localStorage.getItem('hub_dark') === '1');
+      btn.addEventListener('click', () => {
+        const dark = !document.documentElement.classList.contains('dark');
+        localStorage.setItem('hub_dark', dark ? '1' : '0');
+        apply(dark);
+      });
+    });
+  </script>
 </head>
 <body>
     <!-- Sidebar Navigation -->
@@ -487,6 +518,10 @@
             </button>
         </nav>
         <div class="sidebar-footer">
+            <button class="user-btn" id="darkModeToggle" title="Toggle dark mode">
+                <i class="fas fa-moon"></i>
+                <span>Dark mode</span>
+            </button>
             <button class="user-btn" id="sidebarLogoutBtn">
                 <i class="fas fa-sign-out-alt"></i>
                 <span>Logout</span>
