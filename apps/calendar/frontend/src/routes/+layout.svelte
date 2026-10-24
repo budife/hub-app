@@ -21,6 +21,7 @@
     { href: '/timeline', label: 'Timeline' },
     { href: '/review', label: 'Review' },
     { href: '/map', label: 'Journey' },
+    { href: '/tracking', label: 'Tracking' },
   ];
 
   async function checkAuth() {
