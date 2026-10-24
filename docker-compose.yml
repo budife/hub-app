@@ -48,8 +48,6 @@ services:
       JWT_REFRESH_EXPIRY: 604800
       STORAGE_ROOT: /app/uploads
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-change-me-local}
-    volumes:
-      - /srv/storage/git-status/git-status.json:/app/git-status.json:ro
     networks:
       - default
       - proxy
