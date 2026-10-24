@@ -10,6 +10,7 @@ import authRoutes from './routes/auth.routes';
 import invitesRoutes from './routes/invites.routes';
 import postsRoutes from './routes/posts.routes';
 import healthRoutes from './routes/health.routes';
+import gitRoutes from './routes/git.routes';
 
 const app = new Hono();
 
@@ -103,6 +104,7 @@ app.route('/', healthRoutes);
 app.route('/api/auth', authRoutes);
 app.route('/api/invites', invitesRoutes);
 app.route('/api/posts', postsRoutes);
+app.route('/api/git-status', gitRoutes);
 
 // 404
 app.notFound((c) => c.json({ error: { code: 'NOT_FOUND', message: `Route ${c.req.method} ${c.req.path} not found` } }, 404));
