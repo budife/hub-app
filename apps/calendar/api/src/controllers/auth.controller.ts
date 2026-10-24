@@ -21,7 +21,6 @@ function cookieOpts() {
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'Lax' as const,
     path: '/',
-    domain: process.env.NODE_ENV === 'production' ? '.budd.my.id' : undefined,
     maxAge: 15 * 60,
   };
 }
