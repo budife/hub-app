@@ -43,7 +43,7 @@ services:
       DB_USER: hub_user
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       FRONTEND_URL: https://hub.budd.my.id
-      JWT_SECRET: ${JWT_SECRET:-dev-secret}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       JWT_ACCESS_EXPIRY: 900
       JWT_REFRESH_EXPIRY: 604800
       STORAGE_ROOT: /app/uploads
@@ -89,3 +89,4 @@ volumes:
 networks:
   proxy:
     external: true
+

@@ -92,7 +92,6 @@
 <svelte:head><title>Interactive Map - Pin Your Places</title></svelte:head>
 
 <div class="mp-app">
-  <a class="back-home" href="/">← Dashboard</a>
   <aside class="sidebar" class:collapsed={!sidebarOpen}>
     <div class="sidebar-header">
       <h2>Saved Pins</h2>
@@ -138,30 +137,34 @@
 {/if}
 
 <style>
-  .mp-app { position: fixed; inset: 0; display: flex; background: #f5f5f5; }
-  .sidebar { width: 300px; background: #fff; border-right: 1px solid #e0e0e0; display: flex; flex-direction: column; overflow: hidden; }
+  .mp-app { display: flex; flex: 1; height: 100%; position: relative; background: var(--bg); }
+  .sidebar { width: 300px; background: var(--surface); border-right: 1px solid var(--border); backdrop-filter: blur(var(--frost)); -webkit-backdrop-filter: blur(var(--frost)); display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0; }
   .sidebar.collapsed { display: none; }
-  .sidebar-header { display: flex; justify-content: space-between; align-items: center; padding: 14px; border-bottom: 1px solid #eee; }
-  .sidebar-header h2 { font-size: 15px; margin: 0; }
-  .clear-btn { border: none; background: #f3e5ea; color: #a8738b; border-radius: 10px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
-  .pins-list { overflow-y: auto; flex: 1; padding: 8px; }
-  .pin-item { display: flex; align-items: stretch; gap: 4px; margin-bottom: 6px; }
-  .pin-main { flex: 1; text-align: left; background: #faf7f8; border: 1px solid #f0e4e8; border-radius: 10px; padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #4a4a4a; }
-  .pin-main small { color: #a8738b; font-size: 11px; }
-  .pin-del { border: none; background: transparent; color: #c9a0ae; font-size: 18px; cursor: pointer; padding: 0 6px; }
-  .no-pins { padding: 24px 12px; text-align: center; color: #9a8b90; font-size: 13px; }
+  .sidebar-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .sidebar-header h2 { font-size: 15px; font-weight: 700; color: var(--accent); margin: 0; }
+  .clear-btn { border: 1px solid var(--border); background: var(--surface-solid); color: var(--accent); border-radius: 8px; padding: 5px 10px; cursor: pointer; font-size: 12px; font-weight: 500; transition: background 0.15s; }
+  .clear-btn:hover { background: rgba(201, 160, 174, 0.15); }
+  .pins-list { overflow-y: auto; flex: 1; padding: 10px; }
+  .pin-item { display: flex; align-items: stretch; gap: 6px; margin-bottom: 8px; }
+  .pin-main { flex: 1; text-align: left; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--text); transition: border-color 0.15s, transform 0.1s; }
+  .pin-main:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+  .pin-main strong { color: var(--accent); font-weight: 600; }
+  .pin-main span { color: var(--text-muted); font-size: 12px; }
+  .pin-del { border: none; background: transparent; color: var(--text-muted); font-size: 18px; cursor: pointer; padding: 0 6px; transition: color 0.15s; }
+  .pin-del:hover { color: var(--accent); }
+  .no-pins { padding: 32px 16px; text-align: center; color: var(--text-muted); font-size: 13px; }
   .map-container { flex: 1; position: relative; }
   #map { position: absolute; inset: 0; }
-  .toggle-btn { position: absolute; top: 12px; left: 12px; z-index: 500; background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 6px 10px; cursor: pointer; }
-  .pin-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.35); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-  .pin-dialog { background: #fff; border-radius: 14px; padding: 20px; width: min(360px, 90vw); display: flex; flex-direction: column; gap: 10px; }
-  .pin-dialog h3 { margin: 0; font-size: 17px; }
-  .pin-dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #7d5f6b; }
-  .pin-dialog input, .pin-dialog textarea { border: 1px solid #e4d6db; border-radius: 8px; padding: 8px; font: inherit; }
-  .coords { font-size: 11px; color: #9a8b90; margin: 0; }
-  .pin-actions { display: flex; justify-content: flex-end; gap: 8px; }
-  .pin-actions button { border: 1px solid #e4d6db; background: #fff; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
-  .pin-actions .primary { background: #a8738b; color: #fff; border-color: #a8738b; }
-  .back-home { position: fixed; top: 10px; right: 14px; z-index: 3000; background: rgba(255,255,255,0.94); color: #a8738b; border: 1px solid rgba(185,139,160,0.35); border-radius: 999px; padding: 6px 14px; font-size: 12px; text-decoration: none; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
-  .back-home:hover { background: #fff; }
+  .toggle-btn { position: absolute; top: 12px; left: 12px; z-index: 500; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer; box-shadow: 0 2px 8px rgba(201, 24, 74, 0.08); }
+  .pin-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+  .pin-dialog { background: var(--surface-solid); border: 1px solid var(--border); border-radius: 18px; padding: 22px; width: min(380px, 90vw); display: flex; flex-direction: column; gap: 12px; box-shadow: 0 16px 40px rgba(201, 24, 74, 0.16); }
+  .pin-dialog h3 { margin: 0; font-size: 1.15rem; font-weight: 700; color: var(--accent); }
+  .pin-dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); font-weight: 500; }
+  .pin-dialog input, .pin-dialog textarea { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; background: var(--bg); color: var(--text); }
+  .pin-dialog input:focus, .pin-dialog textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(201, 24, 74, 0.12); }
+  .coords { font-size: 11px; color: var(--text-muted); margin: 0; font-family: monospace; }
+  .pin-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  .pin-actions button { border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text); }
+  .pin-actions .primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  .pin-actions .primary:hover { background: #b01440; }
 </style>

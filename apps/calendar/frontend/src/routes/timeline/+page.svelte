@@ -59,7 +59,6 @@
 </svelte:head>
 
 <div class="tl-app">
-  <a class="back-home" href="/">← Dashboard</a>
   <header class="header">
     <h1>Your Journey Timeline</h1>
   </header>
@@ -116,7 +115,5 @@
 {/if}
 
 <style>
-  .tl-app { position: fixed; inset: 0; overflow-y: auto; }
-  .back-home { position: fixed; top: 10px; right: 14px; z-index: 3000; background: rgba(255,255,255,0.94); color: #a8738b; border: 1px solid rgba(185,139,160,0.35); border-radius: 999px; padding: 6px 14px; font-size: 12px; text-decoration: none; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
-  .back-home:hover { background: #fff; }
+  .tl-app { width: 100%; max-width: 900px; margin: 0 auto; }
 </style>

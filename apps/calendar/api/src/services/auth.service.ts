@@ -1,7 +1,11 @@
 import bcrypt from 'bcrypt';
+import { eq } from 'drizzle-orm';
 import usersRepo from '../repositories/users.repository';
 import refreshTokensRepo from '../repositories/refresh-tokens.repository';
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken, hashToken } from '../utils/tokens';
+import { db } from '../db/drizzle';
+import { users } from '../db/schema/users';
+import { invites } from '../db/schema/invites';
 import config from '../config/env';
 
 interface User {
@@ -183,10 +187,72 @@ export async function getMe(userId: string) {
     (err as any).statusCode = 404;
     throw err;
   }
-  return user;
+  // Never expose password_hash to the client
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.display_name,
+    email: user.email,
+    bio: user.bio,
+    role: user.role,
+    avatarUrl: user.avatar_url,
+    isActive: user.is_active,
+    lastLoginAt: user.last_login_at,
+    createdAt: user.created_at,
+  };
 }
 
-export async function register(username: string, password: string, displayName?: string) {
+export async function updateProfile(
+  userId: string,
+  input: { displayName?: string; email?: string | null; bio?: string | null; avatarUrl?: string | null }
+) {
+  const patch: { displayName?: string; email?: string | null; bio?: string | null; avatarUrl?: string | null } = {};
+
+  if (input.displayName !== undefined) {
+    const displayName = input.displayName.trim();
+    if (!displayName || displayName.length > 100) {
+      const err = new Error('Display name must be 1-100 characters');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+    patch.displayName = displayName;
+  }
+
+  if (input.email !== undefined) {
+    const email = input.email?.trim() || null;
+    if (email && (email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      const err = new Error('Invalid email address');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+    patch.email = email;
+  }
+
+  if (input.bio !== undefined) {
+    const bio = input.bio?.trim() || null;
+    if (bio && bio.length > 1000) {
+      const err = new Error('Bio must be at most 1000 characters');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+    patch.bio = bio;
+  }
+
+  if (input.avatarUrl !== undefined) {
+    const avatarUrl = input.avatarUrl?.trim() || null;
+    if (avatarUrl && (avatarUrl.length > 500 || !/^https?:\/\/\S+$/i.test(avatarUrl))) {
+      const err = new Error('Avatar URL must be a valid http(s) URL');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+    patch.avatarUrl = avatarUrl;
+  }
+
+  await usersRepo.updateProfile(userId, patch);
+  return getMe(userId);
+}
+
+export async function register(username: string, password: string, displayName?: string, inviteToken?: string) {
   if (!username || username.length < 3 || username.length > 50) {
     const err = new Error('Username must be 3-50 characters');
     (err as any).statusCode = 400;
@@ -202,15 +268,71 @@ export async function register(username: string, password: string, displayName?:
     (err as any).statusCode = 400;
     throw err;
   }
-  const existingUser = await usersRepo.findByUsername(username);
-  if (existingUser) {
-    const err = new Error('Username is already taken');
-    (err as any).statusCode = 409;
+  if (!inviteToken) {
+    const err = new Error('Registration requires an invitation link');
+    (err as any).statusCode = 403;
     throw err;
   }
+
   const passwordHash = await bcrypt.hash(password, 12);
-  const user = await usersRepo.createUser(username, displayName || username, passwordHash);
-  return { id: user.id, username: user.username, displayName: user.displayName, role: user.role };
+  const tokenHash = hashToken(inviteToken);
+
+  try {
+    const user = await db.transaction(async (tx) => {
+      const inviteRows = await tx
+        .select()
+        .from(invites)
+        .where(eq(invites.tokenHash, tokenHash))
+        .limit(1)
+        .for('update');
+      const invite = inviteRows[0];
+
+      if (!invite) {
+        const err = new Error('Invalid invitation link');
+        (err as any).statusCode = 403;
+        throw err;
+      }
+      if (invite.usedAt) {
+        const err = new Error('Invitation already used');
+        (err as any).statusCode = 403;
+        throw err;
+      }
+      if (new Date(invite.expiresAt) < new Date()) {
+        const err = new Error('Invitation has expired');
+        (err as any).statusCode = 403;
+        throw err;
+      }
+
+      const existing = await tx.select({ id: users.id }).from(users).where(eq(users.username, username)).limit(1);
+      if (existing[0]) {
+        const err = new Error('Username is already taken');
+        (err as any).statusCode = 409;
+        throw err;
+      }
+
+      const inserted = await tx
+        .insert(users)
+        .values({ username, displayName: displayName || username, role: 'member', passwordHash })
+        .returning({ id: users.id, username: users.username, displayName: users.displayName, role: users.role });
+
+      const created = inserted[0];
+      await tx
+        .update(invites)
+        .set({ usedAt: new Date(), usedBy: created.id })
+        .where(eq(invites.id, invite.id));
+
+      return created;
+    });
+
+    return { id: user.id, username: user.username, displayName: user.displayName, role: user.role };
+  } catch (err: any) {
+    if (err?.code === '23505') {
+      const dup = new Error('Username is already taken');
+      (dup as any).statusCode = 409;
+      throw dup;
+    }
+    throw err;
+  }
 }
 
-export default { login, register, refresh, logout, changePassword, getMe };
+export default { login, register, refresh, logout, changePassword, getMe, updateProfile };

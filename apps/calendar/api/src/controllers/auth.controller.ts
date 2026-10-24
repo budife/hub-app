@@ -7,6 +7,7 @@ const registerSchema = z.object({
   username: z.string().min(3).max(50),
   password: z.string().min(8),
   displayName: z.string().optional(),
+  invite: z.string().min(10).max(200),
 });
 
 const loginSchema = z.object({
@@ -44,9 +45,9 @@ async function register(c: Context) {
   if (!parsed.success) {
     return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input' } }, 400);
   }
-  const { username, password, displayName } = parsed.data;
+  const { username, password, displayName, invite } = parsed.data;
 
-  const user = await authService.register(username, password, displayName);
+  const user = await authService.register(username, password, displayName, invite);
   return c.json({ message: 'Registration successful', user }, 201);
 }
 
@@ -86,4 +87,22 @@ async function me(c: Context) {
   return c.json({ data });
 }
 
-export default { login, register, refresh, logout, changePassword, me };
+const updateProfileSchema = z.object({
+  displayName: z.string().min(1).max(100).optional(),
+  email: z.string().max(255).nullable().optional(),
+  bio: z.string().max(1000).nullable().optional(),
+  avatarUrl: z.string().max(500).nullable().optional(),
+});
+
+async function updateProfile(c: Context) {
+  const user = c.get('user') as any;
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = updateProfileSchema.safeParse(body ?? {});
+  if (!parsed.success) {
+    return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input' } }, 400);
+  }
+  const data = await authService.updateProfile(user.sub, parsed.data);
+  return c.json({ data });
+}
+
+export default { login, register, refresh, logout, changePassword, me, updateProfile };

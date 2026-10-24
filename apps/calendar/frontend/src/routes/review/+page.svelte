@@ -61,23 +61,42 @@
 
 <style>
   .rv-app {
-    min-height: 100vh;
-    padding: 32px 24px;
-    background: linear-gradient(135deg, #fff0f5 0%, #ffe0f0 50%, #fff0f5 100%);
-    font-family: Georgia, 'Times New Roman', serif;
-    color: #4a4a4a;
-    box-sizing: border-box;
+    width: 100%;
   }
   .content-wrapper { max-width: 1100px; margin: 0 auto; }
-  .section-title { font-size: 2rem; color: #c9184a; margin: 0 0 24px; border-bottom: 2px solid #ffb3c6; padding-bottom: 8px; }
-  .content-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
-  .content-card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 4px 12px rgba(201, 24, 74, 0.08); }
-  .card-icon { color: #ff85a1; font-size: 1.2rem; margin-bottom: 8px; }
-  .card-title { font-size: 1.1rem; color: #c9184a; margin-bottom: 8px; font-weight: bold; }
-  .card-text { font-size: 0.95rem; color: #5a4a52; line-height: 1.5; }
-  .loading { text-align: center; padding: 40px; color: #a8738b; }
+  .section-title {
+    font-size: clamp(1.8rem, 4vw, 2.4rem);
+    font-weight: 800;
+    color: var(--accent);
+    letter-spacing: -0.5px;
+    margin: 0.5rem 0 1.75rem;
+    text-align: center;
+  }
+  .content-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.25rem; }
+  .content-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 1.5rem;
+    box-shadow: 0 8px 24px rgba(201, 24, 74, 0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    backdrop-filter: blur(var(--frost));
+    -webkit-backdrop-filter: blur(var(--frost));
+    transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+  }
+  .content-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--border-strong);
+    box-shadow: 0 14px 36px rgba(201, 24, 74, 0.12);
+  }
+  .card-icon { color: var(--accent); font-size: 1.1rem; letter-spacing: 2px; }
+  .card-title { font-size: 1.15rem; color: var(--accent); font-weight: 700; margin: 0; }
+  .card-text { font-size: 0.9rem; color: var(--text-muted); line-height: 1.5; }
+  .card-date { margin-top: 0.5rem; font-size: 0.8rem; color: var(--text-muted); font-weight: 500; }
+  .loading { text-align: center; padding: 40px; color: var(--text-muted); }
   .empty, .failed { grid-column: 1 / -1; text-align: center; padding: 40px; }
-  .empty { color: #7d5f6b; }
-  .failed { color: #c9a0ae; }
-  small { color: #a8738b; }
+  .empty { color: var(--text-muted); }
+  .failed { color: var(--accent); font-weight: 600; }
 </style>

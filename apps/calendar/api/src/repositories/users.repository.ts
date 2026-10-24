@@ -45,6 +45,18 @@ export async function updatePassword(id: string, passwordHash: string): Promise<
   await db.update(users).set({ passwordHash, updatedAt: new Date() }).where(eq(users.id, id));
 }
 
+export async function updateProfile(
+  id: string,
+  data: { displayName?: string; email?: string | null; bio?: string | null; avatarUrl?: string | null }
+): Promise<void> {
+  const patch: Record<string, unknown> = { updatedAt: new Date() };
+  if (data.displayName !== undefined) patch.displayName = data.displayName;
+  if (data.email !== undefined) patch.email = data.email;
+  if (data.bio !== undefined) patch.bio = data.bio;
+  if (data.avatarUrl !== undefined) patch.avatarUrl = data.avatarUrl;
+  await db.update(users).set(patch).where(eq(users.id, id));
+}
+
 export async function createUser(username: string, displayName: string, passwordHash: string) {
   const result = await db
     .insert(users)
@@ -68,6 +80,7 @@ export default {
   findByIdWithPassword,
   updateLastLogin,
   updatePassword,
+  updateProfile,
   createUser,
   upsertAdmin,
 };

@@ -20,11 +20,27 @@ export async function api(path: string, options: RequestInit = {}) {
 export const auth = {
   login: (username: string, password: string) =>
     api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
-  register: (username: string, password: string, displayName?: string) =>
-    api('/api/auth/register', { method: 'POST', body: JSON.stringify({ username, password, displayName }) }),
+  register: (username: string, password: string, displayName: string | undefined, invite: string) =>
+    api('/api/auth/register', { method: 'POST', body: JSON.stringify({ username, password, displayName, invite }) }),
   logout: () => api('/api/auth/logout', { method: 'POST' }),
   me: () => api('/api/auth/me'),
   refresh: () => api('/api/auth/refresh', { method: 'POST' }),
+  updateProfile: (data: {
+    displayName?: string;
+    email?: string | null;
+    bio?: string | null;
+    avatarUrl?: string | null;
+  }) => api('/api/auth/me', { method: 'PATCH', body: JSON.stringify(data) }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
+};
+
+export const invites = {
+  verify: (token: string) => api(`/api/invites/verify?token=${encodeURIComponent(token)}`),
+  create: (expiresInHours?: number, note?: string) =>
+    api('/api/invites', { method: 'POST', body: JSON.stringify({ expiresInHours, note }) }),
+  list: () => api('/api/invites'),
+  remove: (id: string) => api(`/api/invites/${id}`, { method: 'DELETE' }),
 };
 
 export const posts = {

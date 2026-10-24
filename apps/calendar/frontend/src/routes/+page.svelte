@@ -64,7 +64,7 @@
   {/each}
 </section>
 
-<section class="recent">
+<section class="recent glass-card">
   <h2>Recent moments</h2>
   {#if loading}
     <p class="muted">Loading...</p>
@@ -84,25 +84,64 @@
 </section>
 
 <style>
-  .hero { text-align: center; padding: 3rem 1rem 2rem; }
-  .hero h1 { font-size: clamp(2.4rem, 6vw, 3.6rem); font-weight: 300; color: #a8738b; margin: 0 0 1rem; letter-spacing: -1px; }
-    .tagline { max-width: 46ch; margin: 0 auto; color: #7d5f6b; font-style: italic; line-height: 1.7; }
+  .hero { text-align: center; padding: 2.5rem 1rem 2rem; }
+  .hero h1 { font-size: clamp(2.4rem, 6vw, 3.6rem); font-weight: 800; color: var(--accent); margin: 0 0 0.5rem; letter-spacing: -1px; }
+  .tagline { max-width: 48ch; margin: 0 auto; color: var(--text-muted); font-style: italic; line-height: 1.6; }
   .hero-actions { margin-top: 1.5rem; display: flex; gap: 0.75rem; justify-content: center; align-items: center; flex-wrap: wrap; }
-  .who { font-size: 0.9rem; color: #7d5f6b; }
-  .btn { background: #a8738b; color: #fff; border: 0; border-radius: 999px; padding: 0.55rem 1.4rem; font-size: 0.9rem; text-decoration: none; cursor: pointer; }
-  .btn.ghost { background: transparent; color: #a8738b; border: 1px solid rgba(168,115,139,0.45); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1.1rem; max-width: 1080px; margin: 0 auto 3rem; }
-  .card { background: rgba(255,255,255,0.75); border: 1px solid rgba(255,192,203,0.4); border-radius: 20px; padding: 1.6rem; text-decoration: none; display: flex; flex-direction: column; gap: 0.4rem; transition: transform 0.25s, box-shadow 0.25s; }
-  .card:hover { transform: translateY(-4px); box-shadow: 0 16px 40px rgba(180,120,145,0.16); }
-  .icon { font-size: 1.6rem; }
-  .card-title { font-size: 1.15rem; color: #a8738b; }
-  .card-text { font-size: 0.9rem; color: #7d5f6b; line-height: 1.6; }
-  .recent { max-width: 780px; margin: 0 auto 3rem; }
-  .recent h2 { font-size: 1.3rem; font-weight: 300; color: #a8738b; border-bottom: 1px solid rgba(201,160,174,0.35); padding-bottom: 0.5rem; }
-  .recent ul { list-style: none; padding: 0; margin: 1rem 0 0; }
-  .recent li { display: flex; gap: 0.9rem; align-items: baseline; padding: 0.6rem 0; border-bottom: 1px dashed rgba(201,160,174,0.25); font-size: 0.92rem; }
-  .when { color: #a8738b; min-width: 11rem; font-size: 0.82rem; }
-  .what { flex: 1; color: #4a4a4a; }
-  .stars { color: #e8a0b4; }
-  .muted { color: #9a8b90; }
+  .who { font-size: 0.9rem; color: var(--text-muted); }
+  .btn {
+    background: var(--accent);
+    color: #fff;
+    border: 0;
+    border-radius: 999px;
+    padding: 0.55rem 1.4rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+  }
+  .btn:hover { background: #b01440; transform: translateY(-1px); }
+
+  .btn.ghost {
+    background: var(--surface);
+    color: var(--accent);
+    border: 1px solid var(--border-strong);
+  }
+  .btn.ghost:hover { background: rgba(201, 160, 174, 0.12); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1.25rem; max-width: 1080px; margin: 0 auto 2.5rem; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 1.5rem;
+    text-decoration: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    backdrop-filter: blur(var(--frost));
+    -webkit-backdrop-filter: blur(var(--frost));
+    box-shadow: 0 8px 24px rgba(201, 24, 74, 0.06);
+    transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+  }
+
+  .card:hover {
+    transform: translateY(-3px);
+    border-color: var(--border-strong);
+    box-shadow: 0 14px 36px rgba(201, 24, 74, 0.12);
+  }
+  .icon { font-size: 1.8rem; }
+  .card-title { font-size: 1.15rem; font-weight: 700; color: var(--accent); }
+  .card-text { font-size: 0.9rem; color: var(--text-muted); line-height: 1.5; }
+
+  .recent { max-width: 820px; margin: 0 auto 3rem; }
+  .recent h2 { font-size: 1.25rem; font-weight: 700; color: var(--accent); border-bottom: 1px solid var(--border); padding-bottom: 0.6rem; margin: 0; }
+  .recent ul { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+  .recent li { display: flex; gap: 1rem; align-items: baseline; padding: 0.65rem 0; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+  .recent li:last-child { border-bottom: none; }
+  .when { color: var(--text-muted); min-width: 11rem; font-size: 0.85rem; font-weight: 500; }
+  .what { flex: 1; color: var(--text); font-weight: 500; }
+  .stars { color: var(--accent); letter-spacing: 2px; }
+  .muted { color: var(--text-muted); }
 </style>

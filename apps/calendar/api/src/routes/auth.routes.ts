@@ -10,5 +10,6 @@ app.post('/refresh', authController.refresh);
 app.post('/logout', authController.logout);
 app.post('/change-password', authenticate, authController.changePassword);
 app.get('/me', authenticate, authController.me);
+app.patch('/me', authenticate, authController.updateProfile);
 
 export default app;
