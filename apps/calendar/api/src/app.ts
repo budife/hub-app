@@ -27,8 +27,10 @@ app.use('*', secureHeaders({
 }));
 
 // CORS
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://hub.budd.my.id,https://kill.budd.my.id,http://localhost:8090,http://127.0.0.1:8090')
+  .split(',').map((s) => s.trim()).filter(Boolean);
 app.use('*', cors({
-  origin: config.frontendUrl || '*',
+  origin: (origin) => (origin && ALLOWED_ORIGINS.includes(origin)) ? origin : ALLOWED_ORIGINS[0],
   credentials: true,
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
   allowHeaders: ['Content-Type', 'Authorization'],
