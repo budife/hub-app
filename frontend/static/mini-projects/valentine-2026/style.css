@@ -1,0 +1,866 @@
+:root {
+  --book-width: 260px;
+  --book-height: 400px;
+  --perspective: 1400px;
+  --flip-angle: -180deg;
+
+  --cover-color: #ffb6c1;
+  --bg: #ffe4e1;
+  --paper: #ffffff;
+}
+
+/* RESET */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+/* CONTAINER */
+.container {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  z-index: 2;
+}
+
+/* BOOK */
+
+.book {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: var(--book-width);
+  height: var(--book-height);
+  perspective: var(--perspective);
+}
+
+/* HIDE INPUT */
+input {
+  display: none;
+}
+
+/* PAGES */
+.pages {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+
+/* PAGE */
+.page {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition: transform .9s ease;
+  border-radius: 16px;
+  box-shadow: none;
+  z-index: calc(100 - var(--i));
+}
+
+/* FRONT & BACK */
+.page::before,
+.page::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  backface-visibility: hidden;
+}
+
+/* FRONT */
+.page::before {
+  background: var(--paper);
+}
+
+/* BACK */
+.page::after {
+  background: var(--paper);
+  transform: rotateY(180deg);
+}
+
+/* COVER */
+.cover::before,
+.cover::after {
+  background: var(--cover-color);
+}
+
+/* CLICK AREA */
+.page label {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  z-index: 20;
+}
+
+/* FLIP LOGIC */
+#p1:checked ~ .pages .page:nth-child(1),
+#p2:checked ~ .pages .page:nth-child(2),
+#p3:checked ~ .pages .page:nth-child(3),
+#p4:checked ~ .pages .page:nth-child(4),
+#p5:checked ~ .pages .page:nth-child(5),
+#p6:checked ~ .pages .page:nth-child(6),
+#p7:checked ~ .pages .page:nth-child(7) {
+  transform: rotateY(var(--flip-angle));
+  z-index: calc(var(--i));
+}
+
+/* CONTENT */
+.content {
+  position: absolute;
+  inset: 0;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+  text-align: center;
+  font-family: "Playfair Display", serif;
+  color: #df1e3b;
+  backface-visibility: hidden;
+  pointer-events: none;
+}
+
+/* IMAGE */
+.content img {
+  width: 100%;
+  height: 42%;
+  object-fit: cover;
+  border-radius: 18px;
+  box-shadow: none;
+}
+
+/* TEXT */
+.content h1 {
+  font-family: "Great Vibes", cursive;
+  font-size: 2.3rem;
+}
+
+.content p {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+/* PAGE NUMBER */
+.page-number {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.85rem;
+  letter-spacing: 1px;
+  color: rgba(194, 24, 58, 0.55);
+  pointer-events: none;
+  backface-visibility: hidden;
+}
+
+/* COVER CENTER */
+.cover .content {
+  justify-content: center;
+  align-items: center;
+}
+
+.cover p {
+  letter-spacing: 2px;
+}
+
+/* PAGE WHITE STYLE */
+.page:not(.cover) .content {
+  font-style: italic;
+  color: #c2183a;
+  justify-content: center;
+}
+
+
+/* MUSIC TOGGLE BUTTON (ADD ONLY) */
+#music-toggle {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255,182,193,0.9);
+  color: #c2183a;
+  font-size: 1.1rem;
+  cursor: pointer;
+  z-index: 9999;
+  box-shadow: 0 6px 14px rgba(0,0,0,.15);
+}
+
+#music-toggle:active {
+  transform: scale(.95);
+}
+
+/* ==================== RESPONSIVE BREAKPOINTS ==================== */
+
+/* HP Kecil (320px - 375px) - iPhone SE, Galaxy S8 */
+@media (max-width: 375px) {
+  :root {
+    --book-width: 280px;
+    --book-height: 420px;
+    --perspective: 1200px;
+  }
+
+  .content {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .content img {
+    height: 38%;
+    border-radius: 14px;
+  }
+
+  .content h1 {
+    font-size: 1.8rem;
+  }
+
+  .content p {
+    font-size: 0.9rem;
+    line-height: 1.4;
+  }
+
+  .page-number {
+    font-size: 0.75rem;
+    bottom: 8px;
+  }
+
+  #music-toggle {
+    width: 38px;
+    height: 38px;
+    font-size: 1rem;
+    bottom: 12px;
+    right: 12px;
+  }
+}
+
+/* HP Medium (376px - 480px) - iPhone 12, Pixel 5 */
+@media (min-width: 376px) and (max-width: 480px) {
+  :root {
+    --book-width: 320px;
+    --book-height: 480px;
+    --perspective: 1300px;
+  }
+
+  .content {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .content img {
+    height: 42%;
+    border-radius: 16px;
+  }
+
+  .content h1 {
+    font-size: 2rem;
+  }
+
+  .content p {
+    font-size: 0.95rem;
+    line-height: 1.45;
+  }
+
+  .page-number {
+    font-size: 0.8rem;
+  }
+
+  #music-toggle {
+    width: 40px;
+    height: 40px;
+    font-size: 1.05rem;
+  }
+}
+
+/* HP Besar / Tablet Kecil (481px - 768px) - iPhone 14 Pro Max, iPad Mini */
+@media (min-width: 481px) and (max-width: 768px) {
+  :root {
+    --book-width: 380px;
+    --book-height: 560px;
+    --perspective: 1500px;
+  }
+
+  .content {
+    padding: 18px;
+    gap: 16px;
+  }
+
+  .content img {
+    height: 45%;
+    border-radius: 20px;
+  }
+
+  .content h1 {
+    font-size: 2.4rem;
+  }
+
+  .content p {
+    font-size: 1.1rem;
+    line-height: 1.55;
+  }
+
+  .page-number {
+    font-size: 0.9rem;
+    bottom: 12px;
+  }
+
+  #music-toggle {
+    width: 46px;
+    height: 46px;
+    font-size: 1.2rem;
+    bottom: 20px;
+    right: 20px;
+  }
+}
+
+/* Tablet / Desktop Kecil (769px - 1024px) - iPad, iPad Pro, Laptop kecil */
+@media (min-width: 769px) and (max-width: 1024px) {
+  :root {
+    --book-width: 450px;
+    --book-height: 650px;
+    --perspective: 1600px;
+  }
+
+  .content {
+    padding: 22px;
+    gap: 18px;
+  }
+
+  .content img {
+    height: 48%;
+    border-radius: 22px;
+  }
+
+  .content h1 {
+    font-size: 2.8rem;
+  }
+
+  .content p {
+    font-size: 1.2rem;
+    line-height: 1.6;
+  }
+
+  .page-number {
+    font-size: 1rem;
+    bottom: 14px;
+  }
+
+  #music-toggle {
+    width: 50px;
+    height: 50px;
+    font-size: 1.3rem;
+    bottom: 24px;
+    right: 24px;
+  }
+}
+
+/* Desktop (1025px - 1440px) - Laptop, Monitor standar */
+@media (min-width: 1025px) and (max-width: 1440px) {
+  :root {
+    --book-width: 500px;
+    --book-height: 720px;
+    --perspective: 1800px;
+  }
+
+  .content {
+    padding: 26px;
+    gap: 20px;
+  }
+
+  .content img {
+    height: 50%;
+    border-radius: 24px;
+  }
+
+  .content h1 {
+    font-size: 3.2rem;
+  }
+
+  .content p {
+    font-size: 1.3rem;
+    line-height: 1.65;
+  }
+
+  .page-number {
+    font-size: 1.1rem;
+    bottom: 16px;
+  }
+
+  #music-toggle {
+    width: 54px;
+    height: 54px;
+    font-size: 1.4rem;
+    bottom: 28px;
+    right: 28px;
+  }
+}
+
+/* Layar Besar (1441px+) - Monitor besar, 4K */
+@media (min-width: 1441px) {
+  :root {
+    --book-width: 600px;
+    --book-height: 850px;
+    --perspective: 2000px;
+  }
+
+  .content {
+    padding: 32px;
+    gap: 24px;
+  }
+
+  .content img {
+    height: 52%;
+    border-radius: 28px;
+  }
+
+  .content h1 {
+    font-size: 3.8rem;
+  }
+
+  .content p {
+    font-size: 1.5rem;
+    line-height: 1.7;
+  }
+
+  .page-number {
+    font-size: 1.2rem;
+    bottom: 20px;
+  }
+
+  #music-toggle {
+    width: 60px;
+    height: 60px;
+    font-size: 1.5rem;
+    bottom: 32px;
+    right: 32px;
+  }
+}
+
+/* Landscape Mode untuk HP */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root {
+    --book-width: 280px;
+    --book-height: 200px;
+    --perspective: 1000px;
+  }
+
+  .content {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .content img {
+    height: 35%;
+    border-radius: 12px;
+  }
+
+  .content h1 {
+    font-size: 1.4rem;
+  }
+
+  .content p {
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .page-number {
+    font-size: 0.7rem;
+    bottom: 6px;
+  }
+
+  #music-toggle {
+    width: 36px;
+    height: 36px;
+    font-size: 0.9rem;
+    bottom: 10px;
+    right: 10px;
+  }
+}
+
+/* High DPI / Retina Displays */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+  .content img {
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: crisp-edges;
+  }
+}
+
+/* Reduced Motion untuk Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .page {
+    transition: transform 0.3s ease;
+  }
+  
+  #music-toggle {
+    transition: none;
+  }
+}
+
+/* ==================== LOVE RAIN EFFECT ==================== */
+.love-rain {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+
+.heart {
+  position: absolute;
+  top: -50px;
+  font-size: 20px;
+  color: #ff6b9d;
+  text-shadow: 0 0 5px rgba(255, 107, 157, 0.8);
+  animation: fall linear infinite;
+  opacity: 0.8;
+}
+
+.heart:nth-child(1) {
+  left: 10%;
+  font-size: 15px;
+  animation-duration: 8s;
+  animation-delay: 0s;
+  color: #ff6b9d;
+}
+
+.heart:nth-child(2) {
+  left: 20%;
+  font-size: 25px;
+  animation-duration: 10s;
+  animation-delay: 1s;
+  color: #ff8fab;
+}
+
+.heart:nth-child(3) {
+  left: 30%;
+  font-size: 18px;
+  animation-duration: 7s;
+  animation-delay: 2s;
+  color: #ff1744;
+}
+
+.heart:nth-child(4) {
+  left: 40%;
+  font-size: 22px;
+  animation-duration: 9s;
+  animation-delay: 0.5s;
+  color: #f50057;
+}
+
+.heart:nth-child(5) {
+  left: 50%;
+  font-size: 16px;
+  animation-duration: 11s;
+  animation-delay: 3s;
+  color: #ff6b9d;
+}
+
+.heart:nth-child(6) {
+  left: 60%;
+  font-size: 28px;
+  animation-duration: 8s;
+  animation-delay: 1.5s;
+  color: #e91e63;
+}
+
+.heart:nth-child(7) {
+  left: 70%;
+  font-size: 14px;
+  animation-duration: 12s;
+  animation-delay: 2.5s;
+  color: #ff8fab;
+}
+
+.heart:nth-child(8) {
+  left: 80%;
+  font-size: 20px;
+  animation-duration: 9s;
+  animation-delay: 0.8s;
+  color: #ff1744;
+}
+
+.heart:nth-child(9) {
+  left: 90%;
+  font-size: 24px;
+  animation-duration: 10s;
+  animation-delay: 4s;
+  color: #f50057;
+}
+
+.heart:nth-child(10) {
+  left: 15%;
+  font-size: 17px;
+  animation-duration: 7s;
+  animation-delay: 3.5s;
+  color: #ff6b9d;
+}
+
+.heart:nth-child(11) {
+  left: 25%;
+  font-size: 21px;
+  animation-duration: 9s;
+  animation-delay: 5s;
+  color: #e91e63;
+}
+
+.heart:nth-child(12) {
+  left: 35%;
+  font-size: 19px;
+  animation-duration: 11s;
+  animation-delay: 2.2s;
+  color: #ff8fab;
+}
+
+.heart:nth-child(13) {
+  left: 45%;
+  font-size: 26px;
+  animation-duration: 8s;
+  animation-delay: 1.2s;
+  color: #ff1744;
+}
+
+.heart:nth-child(14) {
+  left: 55%;
+  font-size: 13px;
+  animation-duration: 10s;
+  animation-delay: 4.5s;
+  color: #f50057;
+}
+
+.heart:nth-child(15) {
+  left: 65%;
+  font-size: 23px;
+  animation-duration: 12s;
+  animation-delay: 3.8s;
+  color: #ff6b9d;
+}
+
+.heart:nth-child(16) {
+  left: 75%;
+  font-size: 16px;
+  animation-duration: 7s;
+  animation-delay: 0.3s;
+  color: #e91e63;
+}
+
+.heart:nth-child(17) {
+  left: 85%;
+  font-size: 20px;
+  animation-duration: 9s;
+  animation-delay: 5.5s;
+  color: #ff8fab;
+}
+
+.heart:nth-child(18) {
+  left: 5%;
+  font-size: 18px;
+  animation-duration: 11s;
+  animation-delay: 2.8s;
+  color: #ff1744;
+}
+
+.heart:nth-child(19) {
+  left: 95%;
+  font-size: 25px;
+  animation-duration: 8s;
+  animation-delay: 1.8s;
+  color: #f50057;
+}
+
+.heart:nth-child(20) {
+  left: 50%;
+  font-size: 14px;
+  animation-duration: 10s;
+  animation-delay: 6s;
+  color: #ff6b9d;
+}
+
+@keyframes fall {
+  0% {
+    transform: translateY(-50px) rotate(0deg);
+    opacity: 1;
+  }
+  10% {
+    transform: translateY(10vh) rotate(36deg);
+    opacity: 0.9;
+  }
+  20% {
+    transform: translateY(20vh) rotate(72deg);
+    opacity: 0.85;
+  }
+  30% {
+    transform: translateY(30vh) rotate(108deg);
+    opacity: 0.8;
+  }
+  40% {
+    transform: translateY(40vh) rotate(144deg);
+    opacity: 0.75;
+  }
+  50% {
+    transform: translateY(50vh) rotate(180deg);
+    opacity: 0.7;
+  }
+  60% {
+    transform: translateY(60vh) rotate(216deg);
+    opacity: 0.65;
+  }
+  70% {
+    transform: translateY(70vh) rotate(252deg);
+    opacity: 0.6;
+  }
+  80% {
+    transform: translateY(80vh) rotate(288deg);
+    opacity: 0.5;
+  }
+  90% {
+    transform: translateY(90vh) rotate(324deg);
+    opacity: 0.3;
+  }
+  100% {
+    transform: translateY(110vh) rotate(360deg);
+    opacity: 0;
+  }
+}
+
+/* Floating hearts with gentle sway */
+.heart-sway {
+  position: absolute;
+  font-size: 20px;
+  color: #ff6b9d;
+  animation: sway ease-in-out infinite;
+  opacity: 0.6;
+}
+
+.heart-sway:nth-child(21) {
+  left: 12%;
+  top: 20%;
+  font-size: 30px;
+  animation-duration: 4s;
+  animation-delay: 0s;
+  color: #ff8fab;
+}
+
+.heart-sway:nth-child(22) {
+  left: 88%;
+  top: 60%;
+  font-size: 25px;
+  animation-duration: 5s;
+  animation-delay: 1s;
+  color: #ff6b9d;
+}
+
+.heart-sway:nth-child(23) {
+  left: 22%;
+  top: 80%;
+  font-size: 35px;
+  animation-duration: 6s;
+  animation-delay: 2s;
+  color: #f50057;
+}
+
+.heart-sway:nth-child(24) {
+  left: 78%;
+  top: 30%;
+  font-size: 28px;
+  animation-duration: 4.5s;
+  animation-delay: 0.5s;
+  color: #e91e63;
+}
+
+@keyframes sway {
+  0%, 100% {
+    transform: translateX(0) translateY(0) scale(1);
+    opacity: 0.6;
+  }
+  25% {
+    transform: translateX(10px) translateY(-10px) scale(1.1);
+    opacity: 0.8;
+  }
+  50% {
+    transform: translateX(-5px) translateY(5px) scale(0.95);
+    opacity: 0.5;
+  }
+  75% {
+    transform: translateX(8px) translateY(-5px) scale(1.05);
+    opacity: 0.7;
+  }
+}
+
+/* Sparkle effect for extra romance */
+.sparkle {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  background: radial-gradient(circle, #fff 0%, #ff6b9d 50%, transparent 100%);
+  border-radius: 50%;
+  animation: sparkle ease-in-out infinite;
+  pointer-events: none;
+}
+
+.sparkle:nth-child(25) {
+  left: 20%;
+  top: 30%;
+  animation-duration: 2s;
+  animation-delay: 0s;
+}
+
+.sparkle:nth-child(26) {
+  left: 80%;
+  top: 70%;
+  animation-duration: 2.5s;
+  animation-delay: 0.5s;
+}
+
+.sparkle:nth-child(27) {
+  left: 40%;
+  top: 50%;
+  animation-duration: 3s;
+  animation-delay: 1s;
+}
+
+.sparkle:nth-child(28) {
+  left: 60%;
+  top: 20%;
+  animation-duration: 2.2s;
+  animation-delay: 1.5s;
+}
+
+.sparkle:nth-child(29) {
+  left: 10%;
+  top: 80%;
+  animation-duration: 2.8s;
+  animation-delay: 0.8s;
+}
+
+.sparkle:nth-child(30) {
+  left: 90%;
+  top: 40%;
+  animation-duration: 2.3s;
+  animation-delay: 1.2s;
+}
+
+@keyframes sparkle {
+  0%, 100% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 1;
+    box-shadow: 0 0 10px 2px rgba(255, 107, 157, 0.8);
+  }
+}

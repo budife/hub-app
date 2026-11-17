@@ -25,7 +25,7 @@ services:
   # Node.js API
   api:
     build:
-      context: ./apps/calendar/api
+      context: ./api
       dockerfile: Dockerfile
     container_name: hub-api
     restart: unless-stopped
@@ -69,7 +69,7 @@ services:
   # SvelteKit frontend (adapter-node)
   web:
     build:
-      context: ./apps/calendar/frontend
+      context: ./frontend
       dockerfile: Dockerfile
     container_name: hub-web
     restart: unless-stopped

@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hub-postgres
+    restart: unless-stopped
+    expose:
+      - "5432"
+    environment:
+      POSTGRES_DB: hub
+      POSTGRES_USER: hub_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - hub-net
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: hub-api
+    restart: unless-stopped
+    expose:
+      - "3001"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: hub
+      DB_USER: hub_user
+      DB_PASSWORD: ${DB_PASSWORD:-change-me}
+      FRONTEND_URL: https://hub.budd.my.id
+    depends_on:
+      - postgres
+    networks:
+      - hub-net
+
+  frontend:
+    build: ./frontend
+    container_name: hub-frontend
+    restart: unless-stopped
+    expose:
+      - "3000"
+    networks:
+      - hub-net
+
+networks:
+  hub-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
