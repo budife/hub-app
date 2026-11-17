@@ -1,46 +1,85 @@
 import { Context, Next } from 'hono';
 
-interface RateLimitEntry {
+// Rate limiting rules — ONLY credential-guessing endpoints.
+// Read endpoints (GET /me) and logout are intentionally NOT limited:
+// the UI calls /me on every page load, so limiting it locks users out
+// of their own UI.
+export const RATE_RULES: Record<string, { max: number; windowMs: number }> = {
+  'POST /login': { max: 30, windowMs: 15 * 60 * 1000 },
+  'POST /register': { max: 10, windowMs: 60 * 60 * 1000 },
+  'POST /refresh': { max: 120, windowMs: 15 * 60 * 1000 },
+  'POST /change-password': { max: 10, windowMs: 15 * 60 * 1000 },
+  'GET /verify': { max: 60, windowMs: 15 * 60 * 1000 },
+};
+
+interface Bucket {
   count: number;
-  resetTime: number;
+  resetAt: number;
 }
 
-const store = new Map<string, RateLimitEntry>();
+// In-memory rate limiter (single process). For multi-instance deployments,
+// replace with a shared store (Redis) + middleware.
+export class RateLimiter {
+  private buckets: Map<string, Bucket>;
 
-export function rateLimit(
-  maxRequests: number,
-  windowMs: number,
-  keyGenerator?: (c: Context) => string
-) {
-  return async (c: Context, next: Next) => {
-    const ip = keyGenerator ? keyGenerator(c) : c.req.header('x-forwarded-for') || c.req.header('x-real-ip') || 'unknown';
-    const now = Date.now();
-    const windowSec = Math.floor(windowMs / 1000);
+  constructor() {
+    this.buckets = new Map();
+  }
 
-    const entry = store.get(ip);
-    if (!entry || now > entry.resetTime) {
-      store.set(ip, { count: 1, resetTime: now + windowMs });
-    } else {
-      entry.count++;
-      if (entry.count > maxRequests) {
-        const retryAfter = Math.ceil((entry.resetTime - now) / 1000);
-        return c.json(
-          { error: { code: 'RATE_LIMITED', message: 'Too many requests. Please try again later.' } },
-          429,
-          { 'Retry-After': String(retryAfter) }
-        );
-      }
+  getBucketKey(ip: string, routeKey: string): string {
+    return `${ip}|${routeKey}`;
+  }
+
+  clientIp(c: Context): string {
+    const xff = c.req.header('x-forwarded-for');
+    if (xff) return xff.split(',')[0].trim();
+    return c.req.header('x-real-ip') || 'unknown';
+  }
+
+  async handle(c: Context, next: Next) {
+    const sub = c.req.path.replace(/^\/api\/(auth|invites)\//, '');
+    const routeKey = `${c.req.method} /${sub}`;
+    const rule = RATE_RULES[routeKey];
+
+    // Not a limited endpoint → pass through
+    if (!rule) {
+      await next();
+      return;
     }
 
-    // Cleanup old entries periodically
-    if (store.size > 10000) {
-      for (const [k, v] of store.entries()) {
-        if (now > v.resetTime) store.delete(k);
+    const now = Date.now();
+    const bucketKey = this.getBucketKey(this.clientIp(c), routeKey);
+    let entry = this.buckets.get(bucketKey);
+
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + rule.windowMs };
+      this.buckets.set(bucketKey, entry);
+    }
+    entry.count += 1;
+
+    if (entry.count > rule.max) {
+      const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      c.header('Retry-After', String(retryAfter));
+      return c.json(
+        { error: { code: 'RATE_LIMITED', message: `Too many requests. Try again in ${retryAfter}s.` } },
+        429
+      );
+    }
+
+    // Opportunistic cleanup so the map cannot grow without bound
+    if (this.buckets.size > 5000) {
+      for (const [k, v] of this.buckets) {
+        if (v.resetAt <= now) this.buckets.delete(k);
       }
     }
 
     await next();
-  };
+  }
 }
 
-export default rateLimit;
+// Singleton instance
+export const rateLimiter = new RateLimiter();
+
+// Default export for backward compatibility (auth routes use this)
+export default rateLimiter;
+

@@ -1,12 +1,12 @@
 import { Hono } from 'hono';
 import authController from '../controllers/auth.controller';
 import authenticate from '../middleware/authenticate';
-import rateLimit from '../middleware/rate-limit';
+import { rateLimiter } from '../middleware/rate-limit';
 
 const app = new Hono();
 
 // Strict rate limit on auth endpoints: 5 requests per 15 minutes per IP
-const authRateLimit = rateLimit(5, 15 * 60 * 1000);
+const authRateLimit = rateLimiter.handle.bind(rateLimiter);
 
 app.post('/register', authRateLimit, authController.register);
 app.post('/login', authRateLimit, authController.login);

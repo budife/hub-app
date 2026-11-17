@@ -12,14 +12,23 @@ async function ensureUploadDir(postId: string) {
   return dir;
 }
 
-async function saveUploadedFiles(postId: string, files: File[]): Promise<string[]> {
+async function saveUploadedFiles(postId: string, files: (File | string)[]): Promise<string[]> {
   const dir = await ensureUploadDir(postId);
   const savedPaths: string[] = [];
   for (const file of files) {
-    const ext = file.name.split('.').pop() || 'bin';
-    const filename = `${randomUUID()}.${ext}`;
+    // Accept File object OR base64 string (data URL or plain base64)
+    let buffer: Buffer;
+    if (typeof file === 'string') {
+      // Accept both "data:image/png;base64,xyz" and plain base64
+      const base64 = file.startsWith('data:') ? file.split(',')[1] : file;
+      buffer = Buffer.from(base64, 'base64');
+    } else {
+      const arrayBuffer = await file.arrayBuffer();
+      buffer = Buffer.from(arrayBuffer);
+    }
+    const ext = (typeof file === 'string' ? (file.includes('data:image/png') ? 'png' : '') : file.name.split('.').pop() || 'bin').toLowerCase();
+    const filename = `${randomUUID()}.${ext || 'bin'}`;
     const filepath = join(dir, filename);
-    const buffer = Buffer.from(await file.arrayBuffer());
     await writeFile(filepath, buffer);
     savedPaths.push(`/uploads/posts/${postId}/${filename}`);
   }
@@ -73,19 +82,20 @@ async function create(c: Context) {
   const allDay = String(body.allDay) === 'true';
   
   // Handle photos
-  const photoFiles: File[] = [];
+  const photoFiles: (File | string)[] = [];
   const photosField: any = body.photos;
   if (photosField) {
     if (Array.isArray(photosField)) {
       for (const f of photosField) {
-        console.error('CREATE photo item:', f, typeof f, f instanceof File, f?.constructor?.name);
-        if (f instanceof File) photoFiles.push(f);
+        if (typeof f === 'string') photoFiles.push(f); // base64 string
+        else if (f instanceof File) photoFiles.push(f);
       }
+    } else if (typeof photosField === 'string') {
+      photoFiles.push(photosField); // base64 string
     } else if (photosField instanceof File) {
       photoFiles.push(photosField);
     } else if (typeof photosField === 'object' && photosField !== null && 'size' in photosField) {
-      // Handle case where File-like object is returned
-      console.error('CREATE treating as file-like:', photosField);
+      // File-like object
       photoFiles.push(photosField);
     }
   }
@@ -143,11 +153,16 @@ async function update(c: Context) {
   const allDay = String(body.allDay) === 'true';
 
   // Handle photos
-  const photoFiles: File[] = [];
+  const photoFiles: (File | string)[] = [];
   const photosField = body.photos;
   if (photosField) {
     if (Array.isArray(photosField)) {
-      for (const f of photosField) if (f instanceof File) photoFiles.push(f);
+      for (const f of photosField) {
+        if (typeof f === 'string') photoFiles.push(f); // base64 string
+        else if (f instanceof File) photoFiles.push(f);
+      }
+    } else if (typeof photosField === 'string') {
+      photoFiles.push(photosField); // base64 string
     } else if (photosField instanceof File) {
       photoFiles.push(photosField);
     }

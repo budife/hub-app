@@ -17,16 +17,18 @@ Application dashboard monitoring status repository Git dan domain di Maple VPS.
 ## Structure
 
 ```text
-api/                 # Backend API (Express + Drizzle)
-frontend/            # SvelteKit Hub App
+api/                      # Backend API (Express + Drizzle)
+frontend/                 # SvelteKit Hub App
 apps/
-  Happy-Valentine-2026/  # Static "Our Story" app
-mini-projects/       # Mini projects (list + static)
-storage/             # Storage
-nginx/               # Nginx config
-deployment/          # Deployment config
-docs/                # Documentation
-data/                # SQL data
+  Happy-Valentine-2026/   # Static "Our Story" app
+mini-projects/            # Mini projects (list + static)
+assets/                   # CSS for main frontend
+storage/                  # Storage
+data/                     # SQL data
+nginx.conf                # Standalone Nginx config (root)
+deploy-mini-project.sh    # Deploy script
+docker-compose.dev.yml    # Dev: postgres + api + web
+docker-compose.prod.yml   # Prod: postgres + api + web
 ```
 
 ## Deploy

@@ -39,93 +39,18 @@ app.use('*', cors({
 // Request logging
 if (config.isDev) app.use('*', logger());
 
-// Static file serving for uploads
-app.get('/uploads/*', async (c) => {
-  const path = c.req.path; // Keep full path including /uploads/
-  const filePath = join('/data', path);
-  console.error('UPLOADS request:', c.req.path, '->', filePath);
-  
-  try {
-    const fileBuffer = await readFile(filePath);
-    const ext = filePath.split('.').pop()?.toLowerCase();
-    const mimeTypes: Record<string, string> = {
-      png: 'image/png',
-      jpg: 'image/jpeg',
-      jpeg: 'image/jpeg',
-      gif: 'image/gif',
-      webp: 'image/webp',
-      pdf: 'application/pdf',
-    };
-    const contentType = mimeTypes[ext || ''] || 'application/octet-stream';
-    return c.body(fileBuffer, 200, { 'Content-Type': contentType });
-  } catch {
-    return c.notFound();
-  }
-});
+// Static file serving for uploads (removed: storage must serve files directly)
+// The API now accepts base64-encoded files and saves them to disk;
+// file serving is handled by Nginx/static storage, not the API.
+
+
+
+// Rate limiting is handled by the middleware (see api/src/middleware/rate-limit.ts)
+// which uses the standard RATE_RULES for credential-guessing endpoints only.
 
 // ---------------------------------------------------------------------------
-// Rate limiting — ONLY credential-guessing endpoints.
-// Read endpoints (GET /me) and logout are intentionally NOT limited: the UI
-// calls /me on every page load, so limiting it locks users out of their own UI.
-// ---------------------------------------------------------------------------
-const RATE_RULES: Record<string, { max: number; windowMs: number }> = {
-  'POST /login': { max: 30, windowMs: 15 * 60 * 1000 },
-  'POST /register': { max: 10, windowMs: 60 * 60 * 1000 },
-  'POST /refresh': { max: 120, windowMs: 15 * 60 * 1000 },
-  'POST /change-password': { max: 10, windowMs: 15 * 60 * 1000 },
-  'GET /verify': { max: 60, windowMs: 15 * 60 * 1000 },
-};
-
-const buckets = new Map<string, { count: number; resetAt: number }>();
-
-function clientIp(c: Context): string {
-  const xff = c.req.header('x-forwarded-for');
-  if (xff) return xff.split(',')[0].trim();
-  return c.req.header('x-real-ip') || 'unknown';
-}
-
-const rateLimiter = async (c: Context, next: Next) => {
-  const sub = c.req.path.replace(/^\/api\/(auth|invites)\//, '');
-  const routeKey = `${c.req.method} /${sub}`;
-  const rule = RATE_RULES[routeKey];
-
-  // Not a limited endpoint → pass through
-  if (!rule) {
-    await next();
-    return;
-  }
-
-  const now = Date.now();
-  const bucketKey = `${clientIp(c)}|${routeKey}`;
-  let entry = buckets.get(bucketKey);
-
-  if (!entry || entry.resetAt <= now) {
-    entry = { count: 0, resetAt: now + rule.windowMs };
-    buckets.set(bucketKey, entry);
-  }
-  entry.count += 1;
-
-  if (entry.count > rule.max) {
-    const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
-    c.header('Retry-After', String(retryAfter));
-    return c.json(
-      { error: { code: 'RATE_LIMITED', message: `Too many requests. Try again in ${retryAfter}s.` } },
-      429
-    );
-  }
-
-  // Opportunistic cleanup so the map cannot grow without bound
-  if (buckets.size > 5000) {
-    for (const [k, v] of buckets) if (v.resetAt <= now) buckets.delete(k);
-  }
-
-  await next();
-};
-
-app.use('/api/auth/*', rateLimiter);
-app.use('/api/invites/*', rateLimiter);
-
 // Routes
+// ---------------------------------------------------------------------------
 app.route('/', healthRoutes);
 app.route('/api/auth', authRoutes);
 app.route('/api/invites', invitesRoutes);

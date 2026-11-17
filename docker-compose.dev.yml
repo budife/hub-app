@@ -1,57 +1,79 @@
 version: '3.8'
 
 services:
+  # PostgreSQL Database
   postgres:
     image: postgres:16-alpine
-    container_name: hub-postgres-dev
+    container_name: hub-postgres
     restart: unless-stopped
     ports:
       - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
     environment:
       POSTGRES_DB: hub
       POSTGRES_USER: hub_user
-      POSTGRES_PASSWORD: dev-password
-    volumes:
-      - postgres_data_dev:/var/lib/postgresql/data
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub_user -d hub"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     networks:
-      - hub-net
+      - default
 
+  # Node.js API
   api:
     build:
       context: ./api
       dockerfile: Dockerfile
-    container_name: hub-api-dev
+    container_name: hub-api
     restart: unless-stopped
     ports:
       - "127.0.0.1:3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${PORT:-3001}
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: hub
       DB_USER: hub_user
-      DB_PASSWORD: dev-password
-      FRONTEND_URL: http://localhost
-    depends_on:
-      - postgres
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      FRONTEND_URL: https://hub.budd.my.id
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      JWT_ACCESS_EXPIRY: 900
+      JWT_REFRESH_EXPIRY: 604800
+      STORAGE_ROOT: /app/uploads
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-change-me-local}
     networks:
-      - hub-net
-    volumes:
-      - ./api:/app
+      - default
+      - proxy
 
-  frontend:
-    build: ./frontend
-    container_name: hub-frontend-dev
+
+  # SvelteKit frontend (adapter-node)
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: hub-web
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3090:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      ORIGIN: https://hub.budd.my.id
     networks:
-      - hub-net
-    volumes:
-      - ./frontend:/app
-
-networks:
-  hub-net:
-    driver: bridge
+      - default
+      - proxy
 
 volumes:
-  postgres_data_dev:
+  postgres_data:
+
+networks:
+  proxy:
+    external: true
+
