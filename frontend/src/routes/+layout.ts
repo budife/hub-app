@@ -4,7 +4,7 @@ import type { LayoutLoad } from './$types';
 const protectedRoutes = ['/calendar', '/timeline', '/review', '/map', '/profile'];
 
 export const load: LayoutLoad = async ({ url, fetch }) => {
-  const res = await fetch('/api/auth/me', { credentials: 'include' });
+  const res = await fetch('/api/auth/me');
   const isAuthed = res.ok;
   const isProtected = protectedRoutes.some((r) => url.pathname.startsWith(r));
 
