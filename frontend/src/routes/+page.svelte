@@ -55,13 +55,17 @@
 </section>
 
 <section class="grid">
-  {#each cards as c}
-    <a class="card" href={c.href}>
-      <span class="icon">{c.icon}</span>
-      <span class="card-title">{c.title}</span>
-      <span class="card-text">{c.text}</span>
-    </a>
-  {/each}
+  {#if user}
+    {#each cards as c}
+      <a class="card" href={c.href}>
+        <span class="icon">{c.icon}</span>
+        <span class="card-title">{c.title}</span>
+        <span class="card-text">{c.text}</span>
+      </a>
+    {/each}
+  {:else}
+    <p class="muted">Login terlebih dahulu untuk mengakses fitur ini.</p>
+  {/if}
 </section>
 
 <section class="recent glass-card">
