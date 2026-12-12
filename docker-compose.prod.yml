@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -10,11 +8,16 @@ services:
     environment:
       POSTGRES_DB: hub
       POSTGRES_USER: hub_user
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env.production}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub_user -d hub"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     networks:
-      - hub-net
+      - proxy
 
   api:
     build:
@@ -25,29 +28,43 @@ services:
     expose:
       - "3001"
     environment:
+      NODE_ENV: production
+      PORT: 3001
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: hub
       DB_USER: hub_user
-      DB_PASSWORD: ${DB_PASSWORD:-change-me}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env.production}
       FRONTEND_URL: https://hub.budd.my.id
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env.production}
+      JWT_ACCESS_EXPIRY: 900
+      JWT_REFRESH_EXPIRY: 604800
+      STORAGE_ROOT: /app/uploads
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:?DEFAULT_ADMIN_PASSWORD must be set in .env.production}
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     networks:
-      - hub-net
+      - proxy
 
-  frontend:
-    build: ./frontend
-    container_name: hub-frontend
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: hub-web
     restart: unless-stopped
     expose:
       - "3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      ORIGIN: https://hub.budd.my.id
     networks:
-      - hub-net
+      - proxy
 
 networks:
-  hub-net:
-    driver: bridge
+  proxy:
+    external: true
 
 volumes:
   postgres_data:
