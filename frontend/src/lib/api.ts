@@ -53,3 +53,32 @@ export const posts = {
   update: (id: string, body: any) => api(`/api/posts/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   remove: (id: string) => api(`/api/posts/${id}`, { method: 'DELETE' }),
 };
+
+export const feed = {
+  list: (limit = 20, offset = 0) => api(`/api/feed?limit=${limit}&offset=${offset}`),
+  get: (id: string) => api(`/api/feed/${id}`),
+  create: (body: {
+    content: string;
+    photos?: string[];
+    placeId?: string | null;
+    placeMention?: string | null;
+    trackToCalendar?: boolean;
+  }) => api('/api/feed', { method: 'POST', body: JSON.stringify(body) }),
+  update: (id: string, body: any) => api(`/api/feed/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  remove: (id: string) => api(`/api/feed/${id}`, { method: 'DELETE' }),
+  react: (postId: string, emoji: string) =>
+    api(`/api/feed/${postId}/reactions`, { method: 'POST', body: JSON.stringify({ emoji }) }),
+  unreact: (postId: string, emoji: string) =>
+    api(`/api/feed/${postId}/reactions/${encodeURIComponent(emoji)}`, { method: 'DELETE' }),
+};
+
+export const admin = {
+  pendingApprovals: () => api('/api/admin/approvals'),
+  approve: (id: string) => api(`/api/admin/approvals/${id}/approve`, { method: 'PATCH', body: JSON.stringify({}) }),
+  reject: (id: string, reason?: string) =>
+    api(`/api/admin/approvals/${id}/reject`, { method: 'PATCH', body: JSON.stringify({ reason: reason || null }) }),
+};
+
+export const oauth = {
+  start: () => api('/api/oauth/google'),
+};
