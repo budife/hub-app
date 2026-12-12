@@ -2,10 +2,9 @@ import bcrypt from 'bcrypt';
 import { eq } from 'drizzle-orm';
 import usersRepo from '../repositories/users.repository';
 import refreshTokensRepo from '../repositories/refresh-tokens.repository';
-import { generateAccessToken, generateRefreshToken, verifyRefreshToken, hashToken } from '../utils/tokens';
+import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../utils/tokens';
 import { db } from '../db/drizzle';
 import { users } from '../db/schema/users';
-import { invites } from '../db/schema/invites';
 import config from '../config/env';
 
 interface User {
@@ -252,7 +251,7 @@ export async function updateProfile(
   return getMe(userId);
 }
 
-export async function register(username: string, password: string, displayName?: string, inviteToken?: string) {
+export async function register(username: string, password: string, displayName?: string) {
   if (!username || username.length < 3 || username.length > 50) {
     const err = new Error('Username must be 3-50 characters');
     (err as any).statusCode = 400;
@@ -268,63 +267,24 @@ export async function register(username: string, password: string, displayName?:
     (err as any).statusCode = 400;
     throw err;
   }
-  if (!inviteToken) {
-    const err = new Error('Registration requires an invitation link');
-    (err as any).statusCode = 403;
-    throw err;
-  }
 
   const passwordHash = await bcrypt.hash(password, 12);
-  const tokenHash = hashToken(inviteToken);
 
   try {
-    const user = await db.transaction(async (tx) => {
-      const inviteRows = await tx
-        .select()
-        .from(invites)
-        .where(eq(invites.tokenHash, tokenHash))
-        .limit(1)
-        .for('update');
-      const invite = inviteRows[0];
+    const existing = await db.select({ id: users.id }).from(users).where(eq(users.username, username)).limit(1);
+    if (existing[0]) {
+      const err = new Error('Username is already taken');
+      (err as any).statusCode = 409;
+      throw err;
+    }
 
-      if (!invite) {
-        const err = new Error('Invalid invitation link');
-        (err as any).statusCode = 403;
-        throw err;
-      }
-      if (invite.usedAt) {
-        const err = new Error('Invitation already used');
-        (err as any).statusCode = 403;
-        throw err;
-      }
-      if (new Date(invite.expiresAt) < new Date()) {
-        const err = new Error('Invitation has expired');
-        (err as any).statusCode = 403;
-        throw err;
-      }
+    const inserted = await db
+      .insert(users)
+      .values({ username, displayName: displayName || username, role: 'member', passwordHash })
+      .returning({ id: users.id, username: users.username, displayName: users.displayName, role: users.role });
 
-      const existing = await tx.select({ id: users.id }).from(users).where(eq(users.username, username)).limit(1);
-      if (existing[0]) {
-        const err = new Error('Username is already taken');
-        (err as any).statusCode = 409;
-        throw err;
-      }
-
-      const inserted = await tx
-        .insert(users)
-        .values({ username, displayName: displayName || username, role: 'member', passwordHash })
-        .returning({ id: users.id, username: users.username, displayName: users.displayName, role: users.role });
-
-      const created = inserted[0];
-      await tx
-        .update(invites)
-        .set({ usedAt: new Date(), usedBy: created.id })
-        .where(eq(invites.id, invite.id));
-
-      return created;
-    });
-
-    return { id: user.id, username: user.username, displayName: user.displayName, role: user.role };
+    const created = inserted[0];
+    return { id: created.id, username: created.username, displayName: created.displayName, role: created.role };
   } catch (err: any) {
     if (err?.code === '23505') {
       const dup = new Error('Username is already taken');
