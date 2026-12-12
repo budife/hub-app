@@ -74,6 +74,10 @@ export async function upsertAdmin(username: string, displayName: string, passwor
   return result[0];
 }
 
+export async function updateApprovalStatus(id: string, status: string): Promise<void> {
+  await db.update(users).set({ approvalStatus: status, updatedAt: new Date() }).where(eq(users.id, id));
+}
+
 export default {
   findByUsername,
   findById,
@@ -83,4 +87,5 @@ export default {
   updateProfile,
   createUser,
   upsertAdmin,
+  updateApprovalStatus,
 };
