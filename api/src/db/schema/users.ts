@@ -11,6 +11,8 @@ export const users = pgTable('users', {
   avatarUrl: text('avatar_url'),
   isActive: boolean('is_active').notNull().default(true),
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+  oauthEnabled: boolean('oauth_enabled').default(false).notNull(),
+  approvalStatus: varchar('approval_status', { length: 20 }).default('approved').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

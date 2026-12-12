@@ -8,6 +8,13 @@
       "when": 1792948584065,
       "tag": "0000_abandoned_whistler",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797052629418,
+      "tag": "0001_steep_gabe_jones",
+      "breakpoints": true
     }
   ]
 }

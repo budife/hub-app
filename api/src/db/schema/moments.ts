@@ -35,4 +35,5 @@ export const moments = pgTable('moments', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
   editedBy: uuid('edited_by'),
   editedAt: timestamp('edited_at', { withTimezone: true }),
+  trackFromPost: uuid('track_from_post'),
 });
