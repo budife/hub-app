@@ -11,9 +11,10 @@
   let profileOpen = $state(false);
   let loginOpen = $state(false);
 
-  let isFullBleed = $derived(false);
+  let isFullBleed = $derived(data.isFullBleed);
   let isMiniProject = $derived(page.url.pathname.startsWith('/mini-projects/') && page.url.pathname !== '/mini-projects');
-  let showNav = $derived(user && !isFullBleed);
+  // Nav tetap tampil buat user yang login (fullscreen atau bukan)
+  let showNav = $derived(true);
 
   onMount(() => {
     getUser().then((u) => {
@@ -27,11 +28,13 @@
 
   const links = [
     { href: '/', label: 'Dashboard' },
+    { href: '/feed', label: 'Feed' },
     { href: '/calendar', label: 'Calendar' },
     { href: '/timeline', label: 'Timeline' },
     { href: '/review', label: 'Review' },
     { href: '/map', label: 'Journey' },
     { href: '/mini-projects', label: 'Mini Projects' },
+    { href: '/scrap-book', label: 'Scrap Book Digital' },
   ];
 
   async function logout() {
