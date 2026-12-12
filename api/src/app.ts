@@ -13,6 +13,7 @@ import invitesRoutes from './routes/invites.routes';
 import postsRoutes from './routes/posts.routes';
 import feedPostsRoutes from './routes/feed-posts.routes';
 import adminRoutes from './routes/admin.routes';
+import oauthRoutes from './routes/oauth.routes';
 import healthRoutes from './routes/health.routes';
 import userColorsRoutes from './routes/user-colors.routes';
 
@@ -55,6 +56,7 @@ if (config.isDev) app.use('*', logger());
 // ---------------------------------------------------------------------------
 app.route('/', healthRoutes);
 app.route('/api/auth', authRoutes);
+app.route('/api/oauth', oauthRoutes);
 app.route('/api/invites', invitesRoutes);
 app.route('/api/posts', postsRoutes);
 app.route('/api/feed', feedPostsRoutes);

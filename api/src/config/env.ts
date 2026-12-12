@@ -21,6 +21,11 @@ interface EnvConfig {
   jwtRefreshExpiry: number;
   storageRoot: string;
   defaultAdminPassword: string;
+  google: {
+    clientId?: string;
+    clientSecret?: string;
+    callbackUrl?: string;
+  };
   isDev: boolean;
   isProd: boolean;
 }
@@ -60,6 +65,11 @@ const config: EnvConfig = {
   jwtRefreshExpiry: parseInt(env.JWT_REFRESH_EXPIRY, 10) || 604800,
   storageRoot: env.STORAGE_ROOT!,
   defaultAdminPassword: env.DEFAULT_ADMIN_PASSWORD!,
+  google: {
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: env.GOOGLE_CLIENT_SECRET,
+    callbackUrl: env.GOOGLE_CALLBACK_URL,
+  },
   isDev: env.NODE_ENV === 'development',
   isProd: env.NODE_ENV === 'production',
 };
