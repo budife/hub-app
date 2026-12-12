@@ -1,5 +1,6 @@
 <script lang="ts">
   import favicon from '#lib/assets/favicon.svg';
+  import { getCurrentSeason, applySeason } from '#lib/theme';
   import type { LayoutProps } from './$types';
   import { page } from '$app/state';
   import { getUser, userStore, resetUser } from '../lib/auth';
@@ -13,10 +14,13 @@
 
   let isFullBleed = $derived(data.isFullBleed);
   let isMiniProject = $derived(page.url.pathname.startsWith('/mini-projects/') && page.url.pathname !== '/mini-projects');
-  // Nav tetap tampil buat user yang login (fullscreen atau bukan)
   let showNav = $derived(true);
 
   onMount(() => {
+    // Apply seasonal theme
+    const season = getCurrentSeason();
+    applySeason(season);
+
     getUser().then((u) => {
       user = u;
     });

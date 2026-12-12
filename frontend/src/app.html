@@ -1,257 +1,357 @@
 <!doctype html>
 <html lang="en">
 	<head>
-			<meta charset="UTF-8" />
-			<meta name="viewport" content="width=device-width, initial-scale=1" />
-			<meta name="theme-color" content="#f7f2f5" />
-					<meta name="text-scale" content="scale" />
-					<style>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#0f1419" />
+		<meta name="text-scale" content="scale" />
+		<style>
 			:root {
-			  --bg: #f7f2f5;
-			  --surface: rgba(255, 245, 247, 0.65);
-			  --surface-solid: #fffbff;
-			  --border: rgba(201, 160, 174, 0.28);
-			  --border-strong: rgba(201, 24, 74, 0.35);
-			  --text: #3d3238;
-			  --text-muted: #8a6f78;
-			  --accent: #c9184a;
-			  --accent-soft: #e8a0b4;
-			  --accent-soft-2: #f6e3ea;
-			  --frost: 16px;
+				/* Dark base — fixed all year */
+				--bg: #0f1419;
+				--bg-elevated: #151b24;
+				--surface: rgba(24, 31, 42, 0.72);
+				--surface-solid: #1a2230;
+				--surface-hover: rgba(38, 48, 63, 0.8);
+				--border: rgba(148, 163, 184, 0.14);
+				--border-strong: rgba(148, 163, 184, 0.26);
+				--text: #e6edf6;
+				--text-muted: #94a3b8;
+				--text-dim: #64748b;
+				--frost: 16px;
+
+				/* Seasonal accent — default winter */
+				--accent-rgb: 96, 165, 250;
+				--accent: rgb(var(--accent-rgb));
+				--accent-hover: #93c5fd;
+				--accent-soft: #93c5fd;
+				--accent-soft-2: #dbeafe;
+				--accent-muted: #1d4ed8;
+				--accent-bg: rgba(var(--accent-rgb), 0.09);
+				--accent-bg-strong: rgba(var(--accent-rgb), 0.18);
+				--accent-glow: rgba(var(--accent-rgb), 0.22);
+				--shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.32);
+				--shadow-strong: 0 14px 36px rgba(0, 0, 0, 0.42);
+				--danger: #f87171;
+			}
+
+			/* ---- Seasonal accent rotation ---- */
+			[data-season='spring'] {
+				--accent-rgb: 52, 211, 153;
+				--accent-hover: #6ee7b7;
+				--accent-soft: #6ee7b7;
+				--accent-soft-2: #d1fae5;
+				--accent-muted: #059669;
+			}
+
+			[data-season='summer'] {
+				--accent-rgb: 251, 191, 36;
+				--accent-hover: #fcd34d;
+				--accent-soft: #fcd34d;
+				--accent-soft-2: #fef3c7;
+				--accent-muted: #b45309;
+			}
+
+			[data-season='autumn'] {
+				--accent-rgb: 251, 146, 60;
+				--accent-hover: #fdba74;
+				--accent-soft: #fdba74;
+				--accent-soft-2: #fed7aa;
+				--accent-muted: #c2410c;
+			}
+
+			[data-season='winter'] {
+				--accent-rgb: 96, 165, 250;
+				--accent-hover: #93c5fd;
+				--accent-soft: #93c5fd;
+				--accent-soft-2: #dbeafe;
+				--accent-muted: #1d4ed8;
 			}
 
 			* {
-			  box-sizing: border-box;
+				box-sizing: border-box;
+			}
+
+			html {
+				color-scheme: dark;
 			}
 
 			body {
-			  margin: 0;
-			  background: var(--bg);
-			  color: var(--text);
-			  font-family: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-			  line-height: 1.6;
+				margin: 0;
+				background:
+					radial-gradient(1200px 600px at 12% -10%, rgba(var(--accent-rgb), 0.10), transparent 60%),
+					radial-gradient(900px 500px at 88% 0%, rgba(var(--accent-rgb), 0.06), transparent 55%),
+					var(--bg);
+				background-attachment: fixed;
+				color: var(--text);
+				font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+				line-height: 1.6;
+				transition: background-color 0.4s ease;
 			}
 
 			a {
-			  color: inherit;
+				color: inherit;
 			}
 
 			img {
-			  max-width: 100%;
+				max-width: 100%;
 			}
 
-			.glass, .glass-card {
-			  background: var(--surface);
-			  border: 1px solid var(--border);
-			  border-radius: 18px;
-			  padding: 1.5rem;
-			  backdrop-filter: blur(var(--frost));
-			  -webkit-backdrop-filter: blur(var(--frost));
-			  box-shadow: 0 8px 24px rgba(201, 24, 74, 0.06);
+			.glass,
+			.glass-card {
+				background: var(--surface);
+				border: 1px solid var(--border);
+				border-radius: 16px;
+				padding: 1.5rem;
+				backdrop-filter: blur(var(--frost));
+				-webkit-backdrop-filter: blur(var(--frost));
+				box-shadow: var(--shadow-soft);
 			}
 
 			.glass-card {
-			  display: flex;
-			  flex-direction: column;
-			  gap: 0.5rem;
-			  transition: transform 0.2s, box-shadow 0.2s;
+				display: flex;
+				flex-direction: column;
+				gap: 0.5rem;
+				transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 			}
 
 			.glass-card.interactive:hover {
-			  transform: translateY(-2px);
-			  box-shadow: 0 12px 32px rgba(201, 24, 74, 0.1);
+				transform: translateY(-2px);
+				border-color: var(--border-strong);
+				box-shadow: var(--shadow-strong);
 			}
 
 			.glass-solid {
-			  background: var(--surface-solid);
-			  border-color: var(--border-strong);
+				background: var(--surface-solid);
+				border-color: var(--border-strong);
 			}
 
-			.btn, button, input, select, textarea {
-			  font-family: inherit;
-			  color: inherit;
+			.btn,
+			button,
+			input,
+			select,
+			textarea {
+				font-family: inherit;
+				color: inherit;
 			}
 
 			.btn {
-			  display: inline-flex;
-			  align-items: center;
-			  justify-content: center;
-			  gap: 0.4rem;
-			  padding: 0.6rem 1.1rem;
-			  border-radius: 999px;
-			  border: 1px solid transparent;
-			  background: var(--accent);
-			  color: #fff;
-			  font-weight: 600;
-			  font-size: 0.95rem;
-			  text-decoration: none;
-			  cursor: pointer;
-			  transition: background 0.2s, transform 0.1s, box-shadow 0.2s;
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				gap: 0.4rem;
+				padding: 0.5rem 1rem;
+				border-radius: 10px;
+				border: 1px solid transparent;
+				background: var(--accent);
+				color: #0b1220;
+				font-weight: 650;
+				font-size: 0.9rem;
+				text-decoration: none;
+				cursor: pointer;
+				transition: background 0.16s ease, transform 0.1s ease, box-shadow 0.16s ease;
 			}
 
 			.btn:hover {
-			  background: var(--accent-soft);
+				background: var(--accent-hover);
+				box-shadow: 0 0 0 3px var(--accent-bg);
 			}
 
 			.btn:focus-visible {
-			  outline: 2px solid var(--accent-soft);
-			  outline-offset: 2px;
+				outline: 2px solid var(--accent-soft);
+				outline-offset: 2px;
 			}
 
 			.btn:active {
-			  transform: translateY(1px);
+				transform: translateY(1px);
 			}
 
 			.btn-primary {
-			  background: var(--accent);
-			  color: #fff;
-			  border-color: var(--accent);
+				background: var(--accent);
+				color: #0b1220;
+				border-color: var(--accent);
 			}
 
 			.btn-primary:hover {
-			  background: #a9143e;
+				background: var(--accent-hover);
 			}
 
 			.btn-secondary {
-			  background: transparent;
-			  color: var(--text);
-			  border-color: var(--border-strong);
+				background: transparent;
+				color: var(--text);
+				border-color: var(--border-strong);
 			}
 
 			.btn-secondary:hover {
-			  background: rgba(201, 160, 174, 0.08);
+				background: var(--accent-bg);
+				border-color: var(--accent);
 			}
 
 			.btn-ghost {
-			  background: transparent;
-			  color: var(--accent);
-			  border-color: var(--border-strong);
+				background: transparent;
+				color: var(--accent);
+				border-color: var(--border-strong);
 			}
 
 			.btn-ghost:hover {
-			  background: rgba(201, 160, 174, 0.1);
+				background: var(--accent-bg);
 			}
 
 			.btn-danger {
-			  background: transparent;
-			  color: #b3261e;
-			  border-color: #f0a9b0;
+				background: transparent;
+				color: var(--danger);
+				border-color: rgba(248, 113, 113, 0.35);
 			}
 
 			.btn-danger:hover {
-			  background: rgba(179, 38, 30, 0.06);
+				background: rgba(248, 113, 113, 0.1);
 			}
 
 			.btn:disabled {
-			  opacity: 0.6;
-			  cursor: not-allowed;
+				opacity: 0.5;
+				cursor: not-allowed;
 			}
 
-			.input, .form-control, select, textarea {
-			  width: 100%;
-			  padding: 0.7rem 0.9rem;
-			  border: 1px solid var(--border-strong);
-			  border-radius: 12px;
-			  background: rgba(255, 255, 255, 0.7);
-			  color: var(--text);
-			  font-size: 0.95rem;
-			  transition: border 0.2s, box-shadow 0.2s, background 0.2s;
+			.input,
+			.form-control,
+			select,
+			textarea {
+				width: 100%;
+				padding: 0.6rem 0.85rem;
+				border: 1px solid var(--border-strong);
+				border-radius: 10px;
+				background: var(--surface-solid);
+				color: var(--text);
+				font-size: 0.9rem;
+				transition: border-color 0.16s, box-shadow 0.16s, background 0.16s;
 			}
 
-			.input:focus, .form-control:focus, select:focus, textarea:focus {
-			  outline: none;
-			  border-color: var(--accent);
-			  box-shadow: 0 0 0 3px rgba(201, 24, 74, 0.15);
-			  background: #fff;
+			.input::placeholder,
+			textarea::placeholder {
+				color: var(--text-dim);
+			}
+
+			.input:focus,
+			.form-control:focus,
+			select:focus,
+			textarea:focus {
+				outline: none;
+				border-color: var(--accent);
+				box-shadow: 0 0 0 3px var(--accent-bg);
+				background: var(--bg-elevated);
 			}
 
 			.form-group {
-			  margin-bottom: 1rem;
+				margin-bottom: 1rem;
 			}
 
 			label {
-			  font-size: 0.85rem;
-			  color: var(--text-muted);
-			  font-weight: 600;
-			  margin-bottom: 0.4rem;
-			  display: block;
+				font-size: 0.82rem;
+				color: var(--text-muted);
+				font-weight: 600;
+				margin-bottom: 0.35rem;
+				display: block;
 			}
 
 			.checkbox-label {
-			  display: flex;
-			  align-items: center;
-			  gap: 0.5rem;
-			  cursor: pointer;
+				display: flex;
+				align-items: center;
+				gap: 0.5rem;
+				cursor: pointer;
 			}
 
 			.checkbox-label input {
-			  width: auto;
+				width: auto;
 			}
 
 			.hero {
-			  text-align: center;
-			  padding: 3rem 1rem 2rem;
+				text-align: center;
+				padding: 3rem 1rem 2rem;
 			}
 
 			.hero h1 {
-			  font-size: clamp(2.2rem, 5vw, 3.2rem);
-			  font-weight: 800;
-			  letter-spacing: -0.5px;
+				font-size: clamp(2rem, 4.5vw, 2.9rem);
+				font-weight: 800;
+				letter-spacing: -0.6px;
+				background: linear-gradient(120deg, var(--text) 30%, var(--accent-soft));
+				-webkit-background-clip: text;
+				background-clip: text;
+				-webkit-text-fill-color: transparent;
 			}
 
 			.hero .tagline {
-			  color: var(--text-muted);
-			  font-style: italic;
+				color: var(--text-muted);
+				font-style: italic;
 			}
 
 			.grid {
-			  display: grid;
-			  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-			  gap: 1.1rem;
-			  max-width: 1080px;
-			  margin: 0 auto 3rem;
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+				gap: 1rem;
+				max-width: 1080px;
+				margin: 0 auto 3rem;
 			}
 
 			.card {
-			  display: flex;
-			  flex-direction: column;
-			  gap: 0.4rem;
-			  padding: 1.5rem;
-			  text-decoration: none;
-			  background: var(--surface);
-			  border: 1px solid var(--border);
-			  border-radius: 18px;
-			  box-shadow: 0 8px 24px rgba(201, 24, 74, 0.06);
-			  transition: transform 0.2s, box-shadow 0.2s;
+				display: flex;
+				flex-direction: column;
+				gap: 0.4rem;
+				padding: 1.25rem;
+				text-decoration: none;
+				background: var(--surface);
+				border: 1px solid var(--border);
+				border-radius: 16px;
+				backdrop-filter: blur(var(--frost));
+				-webkit-backdrop-filter: blur(var(--frost));
+				box-shadow: var(--shadow-soft);
+				transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 			}
 
 			.card:hover {
-			  transform: translateY(-3px);
-			  box-shadow: 0 12px 32px rgba(201, 24, 74, 0.1);
+				transform: translateY(-3px);
+				border-color: var(--border-strong);
+				box-shadow: var(--shadow-strong);
 			}
 
 			.card-title {
-			  font-size: 1.1rem;
-			  font-weight: 700;
-			  color: var(--accent);
+				font-size: 1.05rem;
+				font-weight: 700;
+				color: var(--accent);
 			}
 
 			.card-text {
-			  font-size: 0.9rem;
-			  color: var(--text-muted);
-			  line-height: 1.6;
+				font-size: 0.875rem;
+				color: var(--text-muted);
+				line-height: 1.6;
 			}
 
 			.muted {
-			  color: var(--text-muted);
+				color: var(--text-muted);
 			}
 
 			.stars {
-			  color: var(--accent-soft);
+				color: var(--accent-soft);
 			}
-			</style>
-			<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-			%sveltekit.head%
+
+			/* Season chip */
+			.season-chip {
+				display: inline-flex;
+				align-items: center;
+				gap: 0.3rem;
+				font-size: 0.7rem;
+				font-weight: 600;
+				letter-spacing: 0.4px;
+				text-transform: uppercase;
+				padding: 0.15rem 0.5rem;
+				border-radius: 999px;
+				color: var(--accent);
+				background: var(--accent-bg);
+				border: 1px solid var(--accent-bg-strong);
+			}
+		</style>
+		<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+		%sveltekit.head%
+	</head>
 	<body data-sveltekit-preload-data="hover">
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
