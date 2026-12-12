@@ -171,7 +171,7 @@
     padding: 1.75rem;
     backdrop-filter: blur(var(--frost));
     -webkit-backdrop-filter: blur(var(--frost));
-    box-shadow: 0 8px 24px rgba(201, 24, 74, 0.06);
+    box-shadow: 0 8px 24px var(--shadow-soft);
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
@@ -197,7 +197,7 @@
   input:focus, textarea:focus {
     outline: none;
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(201, 24, 74, 0.12);
+    box-shadow: 0 0 0 3px var(--accent-glow);
   }
   .btn {
     margin-top: 0.6rem;

@@ -149,73 +149,83 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.5rem 1.25rem;
+    padding: 0.65rem 1.5rem;
     position: sticky;
     top: 0;
     z-index: 100;
-    background: var(--surface);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background: rgba(15, 20, 25, 0.75);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     border-bottom: 1px solid var(--border);
     color: var(--text);
     flex-shrink: 0;
+    gap: 1.5rem;
   }
 
   .nav-brand {
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    flex-shrink: 0;
   }
 
   .brand {
-    font-size: 1.15rem;
+    font-size: 1.1rem;
     font-weight: 800;
-    color: var(--accent);
+    background: linear-gradient(120deg, var(--text) 0%, var(--accent-soft) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
     text-decoration: none;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.3px;
   }
 
   .links {
     display: flex;
-    gap: 0.35rem;
+    gap: 0.25rem;
     flex-wrap: wrap;
     align-items: center;
+    flex: 1;
   }
 
   .links a {
     color: var(--text-muted);
     text-decoration: none;
-    font-size: 0.85rem;
-    padding: 0.35rem 0.7rem;
+    font-size: 0.8rem;
+    font-weight: 500;
+    padding: 0.4rem 0.65rem;
     border-radius: 8px;
-    transition: background 0.15s, color 0.15s;
+    transition: all 0.15s ease;
   }
 
   .links a:hover {
     color: var(--accent);
-    background: rgba(201, 160, 174, 0.10);
+    background: var(--accent-bg);
   }
 
   .links a.active {
     color: var(--accent);
-    background: rgba(201, 160, 174, 0.16);
+    background: var(--accent-bg-strong);
     font-weight: 600;
   }
 
   .nav-btn {
-    background: var(--surface);
+    background: transparent;
     border: 1px solid var(--border-strong);
     color: var(--text);
     border-radius: 8px;
-    padding: 0.32rem 0.85rem;
-    font-size: 0.82rem;
+    padding: 0.35rem 0.8rem;
+    font-size: 0.8rem;
+    font-weight: 500;
     cursor: pointer;
-    transition: background 0.2s, color 0.2s;
+    transition: all 0.15s ease;
+    white-space: nowrap;
   }
 
   .nav-btn:hover {
-    background: rgba(201, 160, 174, 0.12);
+    background: var(--accent-bg);
     color: var(--accent);
+    border-color: var(--accent);
   }
 
   /* Dropdown */
@@ -224,7 +234,7 @@
   }
 
   .dropdown.open .dropdown-toggle {
-    background: rgba(201, 160, 174, 0.12);
+    background: var(--accent-bg);
     color: var(--accent);
     border-color: var(--accent);
   }
@@ -246,7 +256,7 @@
     border-left: 4px solid transparent;
     border-right: 4px solid transparent;
     border-top: 4px solid var(--text-muted);
-    transition: transform 0.2s;
+    transition: transform 0.2s ease;
   }
 
   .dropdown.open .caret {
@@ -255,35 +265,49 @@
 
   .dropdown-menu {
     position: absolute;
-    top: calc(100% + 6px);
+    top: calc(100% + 8px);
     right: 0;
-    min-width: 190px;
+    min-width: 180px;
     background: var(--surface-solid);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    box-shadow: 0 12px 32px rgba(201, 24, 74, 0.12);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    border-radius: 10px;
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     display: none;
     z-index: 1000;
-    padding: 0.3rem;
+    padding: 0.4rem;
+    overflow: hidden;
   }
 
   .dropdown.open .dropdown-menu {
     display: block;
+    animation: slideDown 0.15s ease;
+  }
+
+  @keyframes slideDown {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 
   .dropdown-item {
     display: flex;
     align-items: center;
     gap: 0.6rem;
-    padding: 0.6rem 0.9rem;
+    padding: 0.55rem 0.85rem;
     color: var(--text);
     text-decoration: none;
-    font-size: 0.85rem;
-    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    border-radius: 7px;
     cursor: pointer;
-    transition: background 0.15s;
+    transition: all 0.12s ease;
     width: 100%;
     text-align: left;
     border: none;
@@ -291,29 +315,30 @@
   }
 
   .dropdown-item:hover {
-    background: rgba(201, 160, 174, 0.10);
+    background: var(--accent-bg);
     color: var(--accent);
   }
 
   .dropdown-icon {
-    font-size: 1rem;
-    width: 1.4rem;
+    font-size: 0.95rem;
+    width: 1.3rem;
     text-align: center;
+    flex-shrink: 0;
   }
 
   .dropdown-divider {
     height: 1px;
     background: var(--border);
-    margin: 0.25rem 0;
+    margin: 0.3rem 0;
   }
 
   /* Layout Main Containers */
   main.content-container {
     flex: 1;
     width: 100%;
-    max-width: 1100px;
+    max-width: 1140px;
     margin: 0 auto;
-    padding: 1.5rem 1rem;
+    padding: 2rem 1.5rem;
     box-sizing: border-box;
   }
 
@@ -321,7 +346,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    height: calc(100dvh - 49px);
+    height: calc(100dvh - 60px);
     overflow: hidden;
     padding: 0;
     box-sizing: border-box;

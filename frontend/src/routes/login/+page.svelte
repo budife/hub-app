@@ -70,7 +70,7 @@
     font-size: 0.85rem;
     margin: 0;
     padding: 0.6rem 0.8rem;
-    background: rgba(201, 24, 74, 0.08);
+    background: var(--accent-bg);
     border-radius: 8px;
     border: 1px solid var(--border-strong);
     text-align: center;
@@ -88,7 +88,7 @@
   input:focus {
     outline: none;
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(201, 24, 74, 0.12);
+    box-shadow: 0 0 0 3px var(--accent-glow);
   }
   button[type="submit"] {
     background: var(--accent);

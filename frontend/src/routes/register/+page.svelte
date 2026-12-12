@@ -101,7 +101,7 @@
     font-size: 0.9rem;
     margin: 0 0 0.6rem;
     padding: 0.8rem 1rem;
-    background: rgba(201, 24, 74, 0.08);
+    background: var(--accent-bg);
     border-radius: 8px;
     border: 1px solid var(--border-strong);
   }
@@ -118,7 +118,7 @@
   input:focus {
     outline: none;
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(201, 24, 74, 0.12);
+    box-shadow: 0 0 0 3px var(--accent-glow);
   }
   input:disabled {
     opacity: 0.6;

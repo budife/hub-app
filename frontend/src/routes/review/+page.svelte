@@ -78,7 +78,7 @@
     border: 1px solid var(--border);
     border-radius: 18px;
     padding: 1.5rem;
-    box-shadow: 0 8px 24px rgba(201, 24, 74, 0.06);
+    box-shadow: 0 8px 24px var(--shadow-soft);
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -89,7 +89,7 @@
   .content-card:hover {
     transform: translateY(-3px);
     border-color: var(--border-strong);
-    box-shadow: 0 14px 36px rgba(201, 24, 74, 0.12);
+    box-shadow: 0 14px 36px var(--accent-glow);
   }
   .card-icon { color: var(--accent); font-size: 1.1rem; letter-spacing: 2px; }
   .card-title { font-size: 1.15rem; color: var(--accent); font-weight: 700; margin: 0; }

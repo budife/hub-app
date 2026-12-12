@@ -423,7 +423,7 @@
     transition: background 0.15s;
   }
   .clear-btn:hover {
-    background: rgba(201, 160, 174, 0.15);
+    background: var(--accent-bg-strong);
   }
   .pins-list {
     overflow-y: auto;
@@ -608,7 +608,7 @@
   .field textarea:focus {
     outline: none;
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(201, 24, 74, 0.12);
+    box-shadow: 0 0 0 3px var(--accent-glow);
   }
   .field textarea {
     resize: vertical;
