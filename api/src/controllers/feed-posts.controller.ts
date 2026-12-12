@@ -1,0 +1,153 @@
+import { Context } from 'hono';
+import feedPostsService from '../services/feed-posts.service';
+
+function getUserId(c: Context) {
+  const user = c.get('user') as any;
+  return user ? user.sub : null;
+}
+
+async function listFeed(c: Context) {
+  const limit = parseInt(c.req.query('limit') || '20');
+  const offset = parseInt(c.req.query('offset') || '0');
+  const result = await feedPostsService.listFeed(limit, offset);
+  return c.json(result);
+}
+
+async function getPost(c: Context) {
+  const id = c.req.param('id');
+  const post = await feedPostsService.getPost(id);
+  return c.json({ data: post });
+}
+
+async function createPost(c: Context) {
+  const userId = getUserId(c);
+  if (!userId) {
+    return c.json(
+      { error: { code: 'UNAUTHORIZED', message: 'Auth required' } },
+      401
+    );
+  }
+
+  const body = await c.req.json();
+  const { content, photos, placeId, placeMention, trackToCalendar } = body;
+
+  try {
+    const post = await feedPostsService.createPost(userId, {
+      content,
+      photos: photos || [],
+      placeId: placeId || null,
+      placeMention: placeMention || null,
+      trackToCalendar: trackToCalendar !== false,
+    });
+
+    return c.json({ data: post }, 201);
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
+async function updatePost(c: Context) {
+  const userId = getUserId(c);
+  if (!userId) {
+    return c.json(
+      { error: { code: 'UNAUTHORIZED', message: 'Auth required' } },
+      401
+    );
+  }
+
+  const id = c.req.param('id');
+  const body = await c.req.json();
+  const { content, photos, placeId, placeMention } = body;
+
+  try {
+    const post = await feedPostsService.updatePost(userId, id, {
+      content,
+      photos,
+      placeId,
+      placeMention,
+    });
+
+    return c.json({ data: post });
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
+async function deletePost(c: Context) {
+  const userId = getUserId(c);
+  if (!userId) {
+    return c.json(
+      { error: { code: 'UNAUTHORIZED', message: 'Auth required' } },
+      401
+    );
+  }
+
+  const id = c.req.param('id');
+
+  try {
+    await feedPostsService.deletePost(userId, id);
+    return c.json({ message: 'Post deleted' });
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
+async function addReaction(c: Context) {
+  const userId = getUserId(c);
+  if (!userId) {
+    return c.json(
+      { error: { code: 'UNAUTHORIZED', message: 'Auth required' } },
+      401
+    );
+  }
+
+  const postId = c.req.param('id');
+  const body = await c.req.json();
+  const { emoji } = body;
+
+  try {
+    const reaction = await feedPostsService.reactToPost(
+      userId,
+      postId,
+      emoji
+    );
+    return c.json({ data: reaction }, 201);
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
+async function removeReaction(c: Context) {
+  const userId = getUserId(c);
+  if (!userId) {
+    return c.json(
+      { error: { code: 'UNAUTHORIZED', message: 'Auth required' } },
+      401
+    );
+  }
+
+  const postId = c.req.param('id');
+  const emoji = c.req.param('emoji');
+
+  try {
+    await feedPostsService.unreactToPost(userId, postId, emoji);
+    return c.json({ message: 'Reaction removed' });
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
+export default {
+  listFeed,
+  getPost,
+  createPost,
+  updatePost,
+  deletePost,
+  addReaction,
+  removeReaction,
+};

@@ -11,6 +11,7 @@ import config from './config/env';
 import authRoutes from './routes/auth.routes';
 import invitesRoutes from './routes/invites.routes';
 import postsRoutes from './routes/posts.routes';
+import feedPostsRoutes from './routes/feed-posts.routes';
 import healthRoutes from './routes/health.routes';
 import userColorsRoutes from './routes/user-colors.routes';
 
@@ -55,6 +56,7 @@ app.route('/', healthRoutes);
 app.route('/api/auth', authRoutes);
 app.route('/api/invites', invitesRoutes);
 app.route('/api/posts', postsRoutes);
+app.route('/api/feed', feedPostsRoutes);
 app.route('/api/colors', userColorsRoutes);
 
 // 404
