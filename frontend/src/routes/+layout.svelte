@@ -35,6 +35,7 @@
     { href: '/map', label: 'Journey' },
     { href: '/mini-projects', label: 'Mini Projects' },
     { href: '/scrap-book', label: 'Scrap Book Digital' },
+    { href: '/admin/approvals', label: 'Approvals', adminOnly: true },
   ];
 
   async function logout() {
@@ -76,7 +77,9 @@
 
     <div class="links">
       {#each links as l}
-        <a href={l.href} class:active={page.url.pathname === l.href}>{l.label}</a>
+        {#if !l.adminOnly || user?.role === 'admin'}
+          <a href={l.href} class:active={page.url.pathname === l.href}>{l.label}</a>
+        {/if}
       {/each}
 
       {#if user}
