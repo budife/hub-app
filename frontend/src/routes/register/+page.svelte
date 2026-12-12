@@ -1,8 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { onMount } from 'svelte';
-  import { auth, invites } from '../../lib/api';
+  import { auth } from '../../lib/api';
 
   let username = $state('');
   let password = $state('');
@@ -10,46 +9,21 @@
   let error = $state('');
   let loading = $state(false);
 
-  let inviteToken = $state('');
-  let gate = $state<'checking' | 'ok' | 'invalid'>('checking');
-  let gateMessage = $state('');
-
-  const redirectTo = page.url.searchParams.get('redirect') || '/';
-
-  onMount(async () => {
-    const token = new URLSearchParams(window.location.search).get('invite') || '';
-    inviteToken = token;
-
-    if (!token) {
-      gateMessage = 'Registrasi hanya bisa lewat link undangan dari admin.';
-      gate = 'invalid';
-      return;
-    }
-
-    try {
-      const res = await invites.verify(token);
-      if (res?.valid) {
-        gate = 'ok';
-      } else {
-        gateMessage = 'Link undangan tidak valid, sudah dipakai, atau kedaluwarsa.';
-        gate = 'invalid';
-      }
-    } catch {
-      gateMessage = 'Gagal memeriksa link undangan. Coba lagi nanti.';
-      gate = 'invalid';
-    }
-  });
+  const redirectTo = page.url.searchParams.get('redirect') || '/feed';
 
   async function submit(e: Event) {
     e.preventDefault();
     error = '';
     loading = true;
     try {
-      await auth.register(username, password, displayName || username, inviteToken);
-      await auth.login(username, password);
-      goto(redirectTo);
+      await auth.register(username, password, displayName || undefined);
+      error = ''; // Clear error on success
+      // Show success message
+      const msg = `Akun ${username} berhasil dibuat. Silakan tunggu persetujuan admin.`;
+      alert(msg);
+      goto('/login');
     } catch (err: any) {
-      error = err.message || 'Registration failed';
+      error = err.message || 'Registrasi gagal';
     } finally {
       loading = false;
     }
@@ -62,31 +36,38 @@
 
 <div class="auth-card glass-card">
   <h1>Daftar Akun</h1>
+  <p class="subtitle">Daftar untuk mendapatkan akses. Admin akan menyetujui dalam waktu singkat.</p>
 
-  {#if gate === 'checking'}
-    <p class="muted info-box">Memeriksa link undangan…</p>
-  {:else if gate === 'invalid'}
-    <div class="error-box">
-      <p class="error-msg">{gateMessage}</p>
-      <p class="muted">Minta link undangan baru ke admin untuk bisa mendaftar.</p>
-    </div>
+  <form onsubmit={submit}>
+    {#if error}<p class="error-msg">{error}</p>{/if}
+    <input 
+      bind:value={username} 
+      placeholder="Username" 
+      required 
+      autocomplete="username"
+      disabled={loading}
+    />
+    <input 
+      bind:value={password} 
+      type="password" 
+      placeholder="Password (min. 8 karakter)" 
+      required 
+      autocomplete="new-password"
+      disabled={loading}
+    />
+    <input 
+      bind:value={displayName} 
+      placeholder="Nama Tampilan (opsional)" 
+      disabled={loading}
+    />
+    <button type="submit" disabled={loading}>
+      {loading ? 'Mendaftarkan...' : 'Daftar'}
+    </button>
     <div class="auth-footer">
       <span>Sudah punya akun?</span>
       <a href="/login">Masuk</a>
     </div>
-  {:else}
-    <form onsubmit={submit}>
-      {#if error}<p class="error-msg">{error}</p>{/if}
-      <input bind:value={username} placeholder="Username" required autocomplete="username" />
-      <input bind:value={password} type="password" placeholder="Password (min. 8 karakter)" required autocomplete="new-password" />
-      <input bind:value={displayName} placeholder="Nama Tampilan (opsional)" />
-      <button type="submit" disabled={loading}>{loading ? 'Mendaftarkan...' : 'Daftar'}</button>
-      <div class="auth-footer">
-        <span>Sudah punya akun?</span>
-        <a href="/login">Masuk</a>
-      </div>
-    </form>
-  {/if}
+  </form>
 </div>
 
 <style>
@@ -106,34 +87,23 @@
     font-size: 1.6rem;
     letter-spacing: -0.5px;
     text-align: center;
-    margin: 0 0 1rem;
+    margin: 0 0 0.3rem;
   }
-  .info-box {
+  .subtitle {
     text-align: center;
-    padding: 1.5rem 1rem;
     color: var(--text-muted);
-  }
-  .error-box {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    text-align: center;
-    padding: 1rem;
-    background: rgba(201, 24, 74, 0.08);
-    border-radius: 12px;
-    border: 1px solid var(--border-strong);
-    margin-bottom: 1rem;
+    font-size: 0.9rem;
+    margin: 0 0 1.2rem;
   }
   .error-msg {
     color: var(--accent);
     font-weight: 600;
     font-size: 0.9rem;
-    margin: 0;
-  }
-  .muted {
-    font-size: 0.85rem;
-    color: var(--text-muted);
-    margin: 0;
+    margin: 0 0 0.6rem;
+    padding: 0.8rem 1rem;
+    background: rgba(201, 24, 74, 0.08);
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
   }
   input {
     border: 1px solid var(--border);
@@ -149,6 +119,10 @@
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 0 3px rgba(201, 24, 74, 0.12);
+  }
+  input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
   button[type="submit"] {
     background: var(--accent);

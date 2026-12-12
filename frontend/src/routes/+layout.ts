@@ -1,7 +1,8 @@
 import { redirect } from '@sveltejs/kit';
 import type { LayoutLoad } from './$types';
 
-const protectedRoutes = ['/calendar', '/timeline', '/review', '/map', '/profile'];
+const protectedRoutes = ['/calendar', '/timeline', '/profile', '/scrap-book'];
+const fullscreenRoutes = ['/calendar', '/timeline', '/review', '/map', '/profile', '/mini-projects'];
 
 export const load: LayoutLoad = async ({ url, fetch }) => {
   const res = await fetch('/api/auth/me');
@@ -18,5 +19,8 @@ export const load: LayoutLoad = async ({ url, fetch }) => {
     user = json?.data ?? null;
   }
 
-  return { user };
+  return {
+    user,
+    isFullBleed: fullscreenRoutes.some((r) => url.pathname === r || url.pathname.startsWith(r + '/')) || url.pathname === '/mini-projects',
+  };
 };

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { oauth } from '$lib/api';
+  import { oauth } from '#lib/api';
 
   let loading = $state(false);
   let error = $state('');

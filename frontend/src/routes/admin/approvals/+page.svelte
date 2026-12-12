@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PageData } from './$types';
-  import { admin } from '$lib/api';
+  import { admin } from '#lib/api';
 
   let { data }: { data: PageData } = $props();
 

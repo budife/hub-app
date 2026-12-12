@@ -27,6 +27,7 @@
 	},
 	"dependencies": {
 		"@sveltejs/adapter-node": "^6.0.0",
-		"leaflet": "^1.9.4"
+		"leaflet": "^1.9.4",
+		"turn.js": "^1.0.5"
 	}
 }

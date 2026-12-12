@@ -2,335 +2,346 @@
 
 ## Overview
 
-Replace the current plain-text password + localStorage auth with a secure JWT-based system with role-based access control.
+JWT-based authentication with role-based access control. Registration is open; new users are created as `pending` and require admin approval to become `member`. Optional OAuth Google integration for social login.
 
-## Current Implementation (To Be Replaced)
-
-```javascript
-// Current - INSECURE
-const { data: users, error } = await supabaseClient
-  .from('users')
-  .select("*")
-  .eq("username", username)
-  .eq("password", password);
-
-// Session stored as plain JSON in localStorage
-localStorage.setItem('currentUser', JSON.stringify(userData));
-```
-
-**Problems:**
-- Plain-text passwords in database
-- No password hashing
-- No session expiry
-- No token-based auth
-- localStorage user object can be easily tampered with
-- No role-based access control
-- No registration system
-
-## Target Implementation
-
-### User Roles
+## User Roles
 
 | Role | Description |
 |------|-------------|
-| `admin` | Full access: create, edit, delete, restore, approve delete requests, manage users, manage invitations |
-| `member` | Limited access: create, edit, request delete |
+| `admin` | Full access: manage approvals, create/edit/delete posts, view analytics |
+| `member` | Full access: create/edit/delete posts, react to posts, view feed |
+| `pending` | No access to feed/posts; awaiting admin approval |
 
-### Registration Flow (Invite-Only)
-
-Registration requires a valid invitation code. Public registration is not allowed. The invitation code is never stored as plain text — only its SHA-256 hash is persisted.
-
-```
-Admin generates invitation code
-        │
-        ▼
-Server creates human-readable code: BUCA-A1B2-C3D4
-Server stores SHA-256 hash of code
-Server shows plain code to admin ONCE
-        │
-        ▼
-Admin shares code with member (via encrypted chat, etc.)
-        │
-        ▼
-Member visits registration page
-Member enters: username, password, invitation code
-        │
-        ▼
-Server hashes submitted code with SHA-256
-Server compares hash against stored code_hash:
-  ├── Hash matches? → No → Error: "Invalid invitation code"
-  ├── Code expired? → Yes → Error: "Invitation code has expired"
-  ├── Code already used? → Yes → Error: "Invitation code already used"
-  └── All valid → Proceed
-        │
-        ▼
-Create user account (role = 'member')
-Mark invitation code as used (used_by, used_at)
-        │
-        ▼
-Return success → Member can now log in
-```
-
-#### POST /api/auth/register
+## Registration Flow (Open + Approval)
 
 ```
+User visits registration page
+        │
+        ▼
+User enters: username, password, displayName (optional)
+        │
+        ▼
+Server validates input (bcrypt hash password)
+Server creates user with role = 'pending'
+        │
+        ▼
+Admin receives approval request in /admin/approvals panel
+Admin approves or rejects user
+        │
+        ├─ Approve → user.role = 'member' (can now login)
+        │
+        └─ Reject → user deleted or marked 'rejected'
+```
+
+### POST /api/auth/register
+
+```json
 Request:
 {
-  "username": "member1",
+  "username": "newuser",
   "password": "<your-password>",
-  "invitationCode": "BUCA-A1B2-C3D4"
+  "displayName": "New User" (optional)
 }
 
 Response (201):
 {
-  "message": "Registration successful",
+  "message": "Registration successful. Awaiting admin approval.",
   "user": {
     "id": "uuid",
-    "username": "member1",
-    "role": "member"
+    "username": "newuser",
+    "displayName": "New User",
+    "role": "pending"
   }
 }
 
 Response (400):
 {
-  "error": "Invalid or expired invitation code"
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Username must be 3-50 characters"
+  }
 }
-```
 
-### Invitation Code Management (Admin Only)
-
-#### POST /api/auth/invitations
-
-Create a new invitation code. The plain code is returned exactly once in the response and is never stored in the database.
-
-```
-Request:
-Headers: { Authorization: "Bearer <adminAccessToken>" }
-Body:
+Response (409):
 {
-  "expiresInDays": 30
-}
-
-Response (201):
-{
-  "code": "BUCA-A1B2-C3D4",
-  "expiresAt": "2026-07-23T12:00:00Z"
+  "error": {
+    "code": "CONFLICT",
+    "message": "Username is already taken"
+  }
 }
 ```
 
-**Security note:** The plain code is only visible in this response. The admin must save or share it immediately. Subsequent GET requests will only return metadata (expiry, usage status), not the plain code.
+## OAuth (Google)
 
-#### GET /api/auth/invitations
+Optional social login. Automatically creates user as `pending` on first sign-in.
 
-List all invitation codes with their status. Plain codes are never returned.
+### GET /api/oauth/google
 
-```
+Initiates Google OAuth flow. Redirects to Google login if configured.
+
+```json
 Response (200):
 {
-  "data": [
+  "authUrl": "https://accounts.google.com/o/oauth2/v2/auth?..."
+}
+
+Response (503):
+{
+  "error": {
+    "message": "Google OAuth not configured",
+    "hint": "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env"
+  }
+}
+```
+
+### GET /api/oauth/google/callback
+
+Google callback handler. Called by Google after user authenticates.
+
+```
+On first sign-in:
+  → Creates user with role = 'pending'
+  → Triggers admin approval flow
+  → Redirects to login with message: "Account created, awaiting approval"
+
+On subsequent:
+  → Logs in existing user (any role)
+  → Redirects to /feed with accessToken
+```
+
+## Admin Approval Flow
+
+### GET /api/admin/approvals
+
+Lists all pending users (role='pending'). Requires admin role.
+
+```json
+Response (200):
+{
+  "approvals": [
     {
       "id": "uuid",
-      "createdBy": "admin_username",
-      "usedBy": "member_username",
-      "usedAt": "2026-06-20T10:30:00Z",
-      "expiresAt": "2026-07-23T12:00:00Z",
-      "isActive": false
+      "username": "newuser",
+      "displayName": "New User",
+      "createdAt": "2026-12-12T06:00:00Z",
+      "source": "registration|oauth"
     },
     {
-      "id": "uuid",
-      "createdBy": "admin_username",
-      "usedBy": null,
-      "usedAt": null,
-      "expiresAt": "2026-08-01T12:00:00Z",
-      "isActive": true
+      "id": "uuid2",
+      "username": "googler",
+      "displayName": "googler@gmail.com",
+      "createdAt": "2026-12-12T05:30:00Z",
+      "source": "oauth"
     }
   ]
 }
-```
 
-### Password Hashing (bcrypt)
-
-```javascript
-const bcrypt = require('bcrypt');
-const saltRounds = 12;
-
-// Registration
-const hash = await bcrypt.hash(password, saltRounds);
-
-// Verification
-const isValid = await bcrypt.compare(password, user.password_hash);
-```
-
-### JWT Token Flow
-
-```
-Login Request
-     │
-     ▼
-Validate credentials (bcrypt.compare)
-     │
-     ▼
-Generate Access Token (short-lived, 15 min)
-  - Includes user role in payload
-Generate Refresh Token (long-lived, 7 days)
-     │
-     ▼
-Store Refresh Token hash in refresh_tokens table
-     │
-     ▼
-Return { accessToken, refreshToken, user }
-```
-
-### Token Structure
-
-**Access Token:**
-```json
+Response (401):
 {
-  "sub": "user-uuid",
-  "username": "budii",
-  "role": "admin",
-  "iat": 1712345678,
-  "exp": 1712346578
+  "error": "Authentication required"
 }
-```
 
-**Refresh Token:**
-```json
+Response (403):
 {
-  "sub": "user-uuid",
-  "jti": "token-uuid",
-  "iat": 1712345678,
-  "exp": 1712950478
+  "error": "Insufficient permissions (admin only)"
 }
 ```
 
-### Permission Middleware
+### PATCH /api/admin/approvals/:id/approve
 
-```javascript
-function authorize(...allowedRoles) {
-  return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({ error: 'Authentication required' });
-    }
-    if (!allowedRoles.includes(req.user.role)) {
-      return res.status(403).json({
-        error: 'Insufficient permissions',
-        requiredRole: allowedRoles.join(' or '),
-        yourRole: req.user.role
-      });
-    }
-    next();
-  };
+Approves user. Sets role='member'. User can now login.
+
+```json
+Request: {}
+
+Response (200):
+{
+  "id": "uuid",
+  "username": "newuser",
+  "role": "member",
+  "approvedAt": "2026-12-12T06:05:00Z"
 }
 
-// Usage in routes
-router.post('/moments', authenticateToken, authorize('admin', 'member'), momentsController.create);
-router.delete('/moments/:id', authenticateToken, authorize('admin'), momentsController.delete);
-router.post('/auth/invitations', authenticateToken, authorize('admin'), invitationsController.create);
-router.get('/delete-requests', authenticateToken, authorize('admin'), deleteRequestsController.list);
-router.post('/delete-requests/:id/approve', authenticateToken, authorize('admin'), deleteRequestsController.approve);
-```
-
-### Delete Approval Workflow
-
-```
-Member clicks "Delete" on a moment
-        │
-        ▼
-Check user role:
-  ├── Admin → Direct soft delete
-  └── Member → Create delete request
-        │
-        ▼
-INSERT INTO delete_requests (moment_id, requested_by, reason)
-        │
-        ▼
-Admin reviews pending requests
-        │
-        ├── Approves → UPDATE moments SET deleted_at = NOW()
-        └── Rejects  → UPDATE delete_requests SET status = 'rejected'
-```
-
-### Server-Side Invitation Code Generation
-
-```javascript
-const crypto = require('crypto');
-
-// Generate human-readable code: BUCA-XXXX-XXXX
-function generateInvitationCode() {
-  const part1 = crypto.randomBytes(2).toString('hex').toUpperCase();
-  const part2 = crypto.randomBytes(2).toString('hex').toUpperCase();
-  return `BUCA-${part1}-${part2}`;
+Response (404):
+{
+  "error": "Approval not found"
 }
 
-// Hash code for storage
-function hashCode(code) {
-  return crypto.createHash('sha256').update(code).digest('hex');
+Response (409):
+{
+  "error": "User is no longer pending"
 }
-
-// On creation
-const plainCode = generateInvitationCode();
-const codeHash = hashCode(plainCode);
-// Store codeHash in database
-// Return plainCode to admin ONCE
-
-// On registration verification
-const submittedHash = hashCode(submittedCode);
-const match = await db.query(
-  'SELECT * FROM invitation_codes WHERE code_hash = $1',
-  [submittedHash]
-);
 ```
 
-### Client-Side Implementation
+### PATCH /api/admin/approvals/:id/reject
 
-```javascript
-async function attemptLogin() {
-  const username = loginUsername.value.trim();
-  const password = loginPassword.value.trim();
-  if (!username || !password) {
-    showToast('Please enter username and password', 'error');
-    return;
+Rejects user. Marks as 'rejected' (or deletes).
+
+```json
+Request:
+{
+  "reason": "User provided inappropriate email" (optional)
+}
+
+Response (200):
+{
+  "id": "uuid",
+  "username": "newuser",
+  "status": "rejected",
+  "reason": "User provided inappropriate email",
+  "rejectedAt": "2026-12-12T06:05:00Z"
+}
+
+Response (404):
+{
+  "error": "Approval not found"
+}
+```
+
+## Login Flow
+
+### POST /api/auth/login
+
+```json
+Request:
+{
+  "username": "member1",
+  "password": "<your-password>"
+}
+
+Response (200):
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIs...",
+  "refreshToken": "eyJhbGciOiJIUzI1NiIs...",
+  "user": {
+    "id": "uuid",
+    "username": "member1",
+    "displayName": "Member One",
+    "role": "member"
   }
-  try {
-    const response = await fetch(`${API_BASE}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password })
-    });
-    if (!response.ok) throw new Error('Invalid credentials');
-    const data = await response.json();
-    localStorage.setItem('accessToken', data.accessToken);
-    localStorage.setItem('refreshToken', data.refreshToken);
-    localStorage.setItem('tokenExpiry', Date.now() + data.expiresIn * 1000);
-    localStorage.setItem('currentUser', JSON.stringify(data.user));
-    currentUser = data.user;
-    isAdminMode = data.user.role === 'admin';
-    loginModal.classList.add('hidden');
-    updateUserUI(data.user.username);
-    showToast(`Welcome back, ${data.user.displayName || data.user.username}!`, 'success');
-  } catch (error) {
-    showToast('Login failed: ' + error.message, 'error');
+}
+
+Response (401):
+{
+  "error": {
+    "code": "INVALID_CREDENTIALS",
+    "message": "Invalid username or password"
+  }
+}
+
+Response (403):
+{
+  "error": {
+    "code": "USER_PENDING",
+    "message": "User account is pending admin approval"
   }
 }
 ```
 
-## Security Considerations
+## Token Management
 
-1. **Access Token Lifetime**: 15 minutes
-2. **Refresh Token Lifetime**: 7 days with rotation
-3. **Invitation Codes**: Hashed with SHA-256, never stored as plain text
-4. **Password Hashing**: bcrypt with 12 rounds
-5. **Rate Limiting**: 5 login attempts per minute per IP
-6. **HTTPS Only**: All auth endpoints require TLS
-7. **Role Enforcement**: Server-side middleware, never trust client-side role
-</｜｜DSML｜｜parameter>
-<task_progress>- [x] Update SERVER_MAPLE.md
-- [x] Update DATABASE_SCHEMA.md
-- [x] Update AUTH_DESIGN.md (code_hash for invitations)
-- [ ] Update API_DESIGN.md
-- [ ] Update README.md
-- [ ] Update DEPLOYMENT.md
-- [ ] Update MIGRATION_FROM_SUPABASE.md
-</task_progress>
-</write_to_file>
+### JWT Structure
+
+**Access Token** (900 seconds / 15 min)
+- Payload: `{ userId, username, role, exp, iat }`
+- Used for API requests (Bearer token in Authorization header)
+- Issued on login, expires quickly
+
+**Refresh Token** (604800 seconds / 7 days)
+- Payload: `{ userId, exp, iat }`
+- Used to issue new access tokens
+- Stored in DB for revocation tracking
+
+### POST /api/auth/refresh
+
+Refreshes expired access token using refresh token.
+
+```json
+Request:
+{
+  "refreshToken": "eyJhbGciOiJIUzI1NiIs..."
+}
+
+Response (200):
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIs..."
+}
+
+Response (401):
+{
+  "error": {
+    "code": "INVALID_TOKEN",
+    "message": "Refresh token expired or invalid"
+  }
+}
+```
+
+### GET /api/auth/me
+
+Fetches current user info. Requires valid accessToken.
+
+```json
+Response (200):
+{
+  "id": "uuid",
+  "username": "member1",
+  "displayName": "Member One",
+  "role": "member",
+  "createdAt": "2026-12-01T00:00:00Z"
+}
+
+Response (401):
+{
+  "error": "Authentication required"
+}
+```
+
+### POST /api/auth/logout
+
+Invalidates refresh token (revokes session).
+
+```json
+Request:
+{
+  "refreshToken": "eyJhbGciOiJIUzI1NiIs..."
+}
+
+Response (200):
+{
+  "message": "Logged out"
+}
+```
+
+## Deprecated: Invitation System
+
+Replaced by open registration + admin approval. Old invite endpoints return HTTP 410 (Gone) with:
+
+```json
+{
+  "error": {
+    "message": "Invite verification is deprecated",
+    "replacement": "Google OAuth + admin approval (POST /api/oauth/google, GET /api/admin/approvals)"
+  }
+}
+```
+
+Headers:
+- `Deprecation: true`
+- `Sunset: Wed, 31 Dec 2026 23:59:59 GMT`
+- `Link: </api/admin/approvals>; rel="successor-version"`
+
+Affected endpoints:
+- `GET /api/invites/verify?token=...`
+- `GET /api/invites`
+- `POST /api/invites`
+- `DELETE /api/invites/:id`
+
+## Security
+
+- **Passwords**: bcrypt with salt rounds = 12
+- **Tokens**: HS256 (JWT)
+- **CORS**: Restricted to `FRONTEND_URL` env var
+- **Rate limiting**: 5 requests/minute per IP on login/register
+- **Session isolation**: Each user gets unique refresh token stored in DB
+- **HTTPS Only**: All auth endpoints require TLS in production
+- **Role Enforcement**: Server-side middleware validates role, never trust client

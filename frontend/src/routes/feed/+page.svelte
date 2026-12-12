@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { PageData } from './$types';
   import { page } from '$app/state';
-  import FeedPostForm from '$lib/components/FeedPostForm.svelte';
-  import FeedPost from '$lib/components/FeedPost.svelte';
-  import { feed } from '$lib/api';
+  import FeedPostForm from '#lib/components/FeedPostForm.svelte';
+  import FeedPost from '#lib/components/FeedPost.svelte';
+  import { feed } from '#lib/api';
 
   let { data }: { data: PageData } = $props();
 
