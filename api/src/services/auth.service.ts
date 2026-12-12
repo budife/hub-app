@@ -2,7 +2,7 @@ import bcrypt from 'bcrypt';
 import { eq } from 'drizzle-orm';
 import usersRepo from '../repositories/users.repository';
 import refreshTokensRepo from '../repositories/refresh-tokens.repository';
-import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../utils/tokens';
+import { generateAccessToken, generateRefreshToken, verifyRefreshToken, hashToken } from '../utils/tokens';
 import { db } from '../db/drizzle';
 import { users } from '../db/schema/users';
 import config from '../config/env';
