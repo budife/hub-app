@@ -1,8 +1,35 @@
 import feedPostsRepo from '../repositories/feed-posts.repository';
 import postReactionsRepo from '../repositories/post-reactions.repository';
+import feedRepliesRepo from '../repositories/feed-replies.repository';
 import postsRepo from '../repositories/posts.repository';
+import usersRepo from '../repositories/users.repository';
+import { notifyPostCreated, notifyReply, notifyLike } from './notifications.service';
 
 const ALLOWED_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '😡'];
+
+type PhotoKind = 'post' | 'reply';
+
+function photoUrl(kind: PhotoKind, id: string, index: number) {
+  return `/api/feed/photos/${kind}/${id}/${index}`;
+}
+
+/**
+ * Replace inline base64 data URLs with lightweight photo URLs so feed
+ * payloads stay small. Non data-URL entries are returned untouched.
+ */
+function toPhotoRefs<T extends { id: string; photos?: any }>(
+  kind: PhotoKind,
+  row: T
+): T {
+  const photos = row.photos;
+  if (!Array.isArray(photos) || photos.length === 0) return row;
+  return {
+    ...row,
+    photos: photos.map((p, i) =>
+      typeof p === 'string' && p.startsWith('data:') ? photoUrl(kind, row.id, i) : p
+    ),
+  };
+}
 
 function validateContent(content: string) {
   if (!content || typeof content !== 'string') {
@@ -57,6 +84,12 @@ export async function createPost(
     trackToCalendar: data.trackToCalendar !== false,
   });
 
+  try {
+    await notifyPostCreated(userId, post);
+  } catch (err) {
+    console.error('notify post failed:', err);
+  }
+
   // If trackToCalendar, auto-create moment
   if (post.trackToCalendar) {
     // Auto-create moment in calendar
@@ -84,9 +117,30 @@ export async function getPost(postId: string) {
   });
 
   return {
-    ...post,
+    ...toPhotoRefs('post', post),
     reactionCounts,
   };
+}
+
+async function decorateRows(rows: any[]) {
+  // Batch-fetch reactions for all posts in a single query (avoids N+1)
+  const postIds = rows.map((p) => p.id);
+  const allReactions = await postReactionsRepo.findByPostIds(postIds);
+
+  const reactions: Record<string, Record<string, number>> = {};
+  for (const post of rows) {
+    reactions[post.id] = {};
+    ALLOWED_EMOJIS.forEach((emoji) => {
+      reactions[post.id][emoji] = 0;
+    });
+  }
+  for (const r of allReactions) {
+    if (reactions[r.postId] && reactions[r.postId][r.emoji] !== undefined) {
+      reactions[r.postId][r.emoji] += 1;
+    }
+  }
+
+  return { posts: rows.map((p) => toPhotoRefs('post', p)), reactions };
 }
 
 export async function listFeed(limit: number = 20, offset: number = 0) {
@@ -98,20 +152,32 @@ export async function listFeed(limit: number = 20, offset: number = 0) {
     paginatedOffset
   );
 
-  // Aggregate reactions for each post
-  const reactions: Record<string, Record<string, number>> = {};
-  for (const post of rows) {
-    const postReactions = await postReactionsRepo.findByPost(post.id);
-    reactions[post.id] = {};
-    ALLOWED_EMOJIS.forEach((emoji) => {
-      reactions[post.id][emoji] = postReactions.filter(
-        (r) => r.emoji === emoji
-      ).length;
-    });
-  }
+  const { posts, reactions } = await decorateRows(rows);
 
   return {
-    posts: rows,
+    posts,
+    reactions,
+    pagination: {
+      limit: paginatedLimit,
+      offset: paginatedOffset,
+      count,
+    },
+  };
+}
+
+export async function listByUser(username: string, limit: number = 20, offset: number = 0) {
+  const user = await usersRepo.findByUsername(username);
+  if (!user) return null;
+
+  const paginatedLimit = Math.min(Math.max(limit, 1), 100);
+  const paginatedOffset = Math.max(offset, 0);
+
+  const { rows, count } = await feedPostsRepo.findByUser(user.id, paginatedLimit, paginatedOffset);
+
+  const { posts, reactions } = await decorateRows(rows);
+
+  return {
+    posts,
     reactions,
     pagination: {
       limit: paginatedLimit,
@@ -179,6 +245,13 @@ export async function reactToPost(
     userId,
     emoji
   );
+
+  try {
+    await notifyLike(userId, post);
+  } catch (err) {
+    console.error('notify like failed:', err);
+  }
+
   return reaction;
 }
 
@@ -198,12 +271,81 @@ export async function unreactToPost(
   await postReactionsRepo.removeReaction(postId, userId, emoji);
 }
 
+export async function addReply(
+  userId: string,
+  postId: string,
+  content: string,
+  photos: string[] = []
+) {
+  validateContent(content);
+
+  // Verify post exists
+  const post = await feedPostsRepo.findById(postId);
+  if (!post) {
+    const err = new Error('Post not found');
+    (err as any).statusCode = 404;
+    throw err;
+  }
+
+  const reply = await feedRepliesRepo.create(postId, userId, content, photos);
+  if (reply) {
+    try {
+      await notifyReply(userId, post, content, reply.id);
+    } catch (err) {
+      console.error('notify reply failed:', err);
+    }
+  }
+  return reply;
+}
+
+export async function getReplies(postId: string) {
+  // Verify post exists
+  const post = await feedPostsRepo.findById(postId);
+  if (!post) {
+    const err = new Error('Post not found');
+    (err as any).statusCode = 404;
+    throw err;
+  }
+
+  const replies = await feedRepliesRepo.findByPostId(postId);
+  return replies.map((r) => toPhotoRefs('reply', r));
+}
+
+function parseDataUrl(dataUrl: string) {
+  const match = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(dataUrl);
+  if (!match) return null;
+  const mime = match[1];
+  const isBase64 = match[2] === ';base64';
+  const data = match[3];
+  if (!isBase64) return { mime, buffer: Buffer.from(decodeURIComponent(data), 'utf-8') };
+  return { mime, buffer: Buffer.from(data, 'base64') };
+}
+
+export async function getPhotoBytes(kind: PhotoKind, id: string, index: number) {
+  let photos: any;
+  if (kind === 'post') {
+    const post = await feedPostsRepo.findById(id);
+    photos = post?.photos;
+  } else {
+    const reply = await feedRepliesRepo.findById(id);
+    photos = reply?.photos;
+  }
+  if (!Array.isArray(photos)) return null;
+  const photo = photos[index];
+  if (typeof photo !== 'string' || !photo.startsWith('data:')) return null;
+  return parseDataUrl(photo);
+}
+
 export default {
   createPost,
   getPost,
   listFeed,
+  listByUser,
   updatePost,
   deletePost,
   reactToPost,
   unreactToPost,
+  addReply,
+  getReplies,
+  getPhotoBytes,
 };

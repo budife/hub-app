@@ -1,4 +1,5 @@
 import bcrypt from 'bcrypt';
+import crypto from 'crypto';
 import { eq } from 'drizzle-orm';
 import usersRepo from '../repositories/users.repository';
 import refreshTokensRepo from '../repositories/refresh-tokens.repository';
@@ -187,7 +188,7 @@ export async function getMe(userId: string) {
     throw err;
   }
   // Never expose password_hash to the client
-  return {
+  const base = {
     id: user.id,
     username: user.username,
     displayName: user.display_name,
@@ -199,6 +200,12 @@ export async function getMe(userId: string) {
     lastLoginAt: user.last_login_at,
     createdAt: user.created_at,
   };
+  if (user.role === 'admin') {
+    const userApprovalsRepo = await import('../repositories/user-approvals.repository');
+    const pending = await userApprovalsRepo.default.findPending();
+    return { ...base, pendingRequests: pending.length };
+  }
+  return base;
 }
 
 export async function updateProfile(
@@ -239,8 +246,17 @@ export async function updateProfile(
 
   if (input.avatarUrl !== undefined) {
     const avatarUrl = input.avatarUrl?.trim() || null;
-    if (avatarUrl && (avatarUrl.length > 500 || !/^https?:\/\/\S+$/i.test(avatarUrl))) {
-      const err = new Error('Avatar URL must be a valid http(s) URL');
+    const isDataUrl =
+      avatarUrl?.startsWith('data:image/png;base64,') ||
+      avatarUrl?.startsWith('data:image/jpeg;base64,') ||
+      avatarUrl?.startsWith('data:image/webp;base64,');
+    if (avatarUrl && !isDataUrl && (avatarUrl.length > 500 || !/^https?:\/\/\S+$/i.test(avatarUrl))) {
+      const err = new Error('Avatar URL must be a valid http(s) URL or image data URL');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+    if (isDataUrl && avatarUrl.length > 400_000) {
+      const err = new Error('Avatar image too large');
       (err as any).statusCode = 400;
       throw err;
     }
@@ -295,4 +311,78 @@ export async function register(username: string, password: string, displayName?:
   }
 }
 
-export default { login, register, refresh, logout, changePassword, getMe, updateProfile };
+export async function forgotPassword(email: string) {
+  if (!email || !email.includes('@')) {
+    const err = new Error('Valid email is required');
+    (err as any).statusCode = 400;
+    throw err;
+  }
+
+  const user = await usersRepo.findByEmail(email);
+  if (!user) {
+    // Don't leak email existence; just return success
+    return { message: 'If email exists, reset link has been sent' };
+  }
+
+  // Generate reset token; store only its SHA-256 hash so a DB leak can't be replayed
+  const resetToken = crypto.randomBytes(32).toString('hex');
+  const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour expiry
+
+  await usersRepo.setResetToken(user.id, hashToken(resetToken), resetTokenExpiry);
+
+  // TODO: Send email with reset link to user.email
+  // const resetUrl = `${config.frontendUrl}/reset-password?token=${resetToken}`;
+  // await mailService.sendPasswordResetEmail(user.email, resetUrl);
+
+  // Dev mode: return token for testing. Production: never expose the token
+  const response: any = {
+    message: 'If email exists in system, password reset link has been sent',
+  };
+
+  if (config.isDev) {
+    response.dev_resetUrl = `${config.frontendUrl}/reset-password?token=${resetToken}`;
+    response.dev_expiresAt = resetTokenExpiry.toISOString();
+  }
+
+  return response;
+}
+
+export async function resetPassword(token: string, newPassword: string) {
+  if (!token) {
+    const err = new Error('Reset token is required');
+    (err as any).statusCode = 400;
+    throw err;
+  }
+
+  if (!newPassword || newPassword.length < 8) {
+    const err = new Error('Password must be at least 8 characters');
+    (err as any).statusCode = 400;
+    throw err;
+  }
+
+  // Hash incoming token to match DB-stored hash
+  const tokenHash = hashToken(token);
+  
+  // Find user by hashed token
+  const user = await usersRepo.findByResetToken(tokenHash);
+  if (!user) {
+    const err = new Error('Invalid or expired reset token');
+    (err as any).statusCode = 401;
+    throw err;
+  }
+
+  // Check expiry — reject if missing or past
+  if (!user.reset_token_expiry || new Date(user.reset_token_expiry) < new Date()) {
+    const err = new Error('Reset token has expired');
+    (err as any).statusCode = 401;
+    throw err;
+  }
+
+  const newPasswordHash = await bcrypt.hash(newPassword, 12);
+  await usersRepo.updatePassword(user.id, newPasswordHash);
+  await usersRepo.clearResetToken(user.id);
+
+  return { message: 'Password reset successfully' };
+}
+
+export default { login, register, refresh, logout, changePassword, getMe, updateProfile, forgotPassword, resetPassword };

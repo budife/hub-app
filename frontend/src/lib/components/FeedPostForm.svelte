@@ -16,6 +16,40 @@
 
   const MAX_CHARS = 500;
   const MAX_PHOTOS = 5;
+  const MAX_DIM = 1600;
+  const JPEG_QUALITY = 0.82;
+
+  async function compressImage(file: File): Promise<string> {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result as string);
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = dataUrl;
+    });
+
+    // Downscale only if larger than MAX_DIM; keep aspect ratio
+    const scale = Math.min(1, MAX_DIM / Math.max(img.width, img.height));
+    const w = Math.round(img.width * scale);
+    const h = Math.round(img.height * scale);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return dataUrl; // fallback: skip compression
+    ctx.drawImage(img, 0, 0, w, h);
+
+    // Skip if compressed output is bigger (rare tiny images)
+    const out = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+    return out.length < dataUrl.length ? out : dataUrl;
+  }
 
   async function onFilesSelected(event: Event) {
     const input = event.target as HTMLInputElement;
@@ -23,20 +57,21 @@
 
     const files = Array.from(input.files).slice(0, MAX_PHOTOS - photos.length);
     for (const file of files) {
-      // Validate: image MIME + max 10MB
+      // Validate: image MIME + max 25MB raw (compressed before upload)
       if (!file.type.startsWith('image/')) {
         error = 'Only image files allowed';
         continue;
       }
-      if (file.size > 10 * 1024 * 1024) {
-        error = 'Photo max 10MB';
+      if (file.size > 25 * 1024 * 1024) {
+        error = 'Photo max 25MB';
         continue;
       }
-      const reader = new FileReader();
-      reader.onload = () => {
-        photos = [...photos, reader.result as string];
-      };
-      reader.readAsDataURL(file);
+      try {
+        const compressed = await compressImage(file);
+        photos = [...photos, compressed];
+      } catch {
+        error = 'Failed to process photo';
+      }
     }
     input.value = '';
   }
@@ -128,105 +163,196 @@
 
 <style>
   .feed-form {
-    border: 1px solid #ddd;
-    border-radius: 8px;
-    padding: 16px;
-    background: #fff;
-    margin-bottom: 16px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px;
+    background: linear-gradient(135deg, var(--bg-elevated) 0%, rgba(var(--accent-rgb), 0.015) 100%);
+    box-shadow: 0 1px 2px rgba(var(--accent-rgb), 0.08), var(--shadow-soft);
+    margin-bottom: 20px;
+    transition: box-shadow var(--dur) var(--ease), border-color var(--dur) var(--ease);
   }
+
+  .feed-form:hover {
+    box-shadow: 0 2px 6px rgba(var(--accent-rgb), 0.12), var(--shadow-strong);
+    border-color: rgba(var(--accent-rgb), 0.3);
+  }
+
   textarea {
     width: 100%;
     border: none;
     resize: vertical;
-    font-size: 14px;
+    font-size: 15px;
+    line-height: 1.6;
     font-family: inherit;
+    color: var(--text);
+    background: transparent;
     outline: none;
+    margin-bottom: 12px;
   }
+
+  textarea::placeholder {
+    color: var(--text-muted);
+  }
+
   .char-count {
     text-align: right;
-    font-size: 11px;
-    color: #999;
-    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-bottom: 12px;
+    transition: color var(--dur-fast) var(--ease);
   }
+
+  .char-count.warn {
+    color: #f97316;
+  }
+
   .photo-previews {
     display: flex;
-    gap: 8px;
+    gap: 10px;
     flex-wrap: wrap;
-    margin-bottom: 8px;
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
   }
+
   .preview-wrap {
     position: relative;
-    width: 80px;
-    height: 80px;
+    width: 90px;
+    height: 90px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--bg);
   }
+
   .preview-wrap img {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    border-radius: 4px;
   }
+
   .remove {
     position: absolute;
-    top: -6px;
-    right: -6px;
-    background: #333;
+    top: 2px;
+    right: 2px;
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
     color: white;
     border: none;
     border-radius: 50%;
-    width: 20px;
-    height: 20px;
-    font-size: 12px;
+    width: 24px;
+    height: 24px;
+    font-size: 14px;
     cursor: pointer;
     line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background var(--dur-fast) var(--ease);
   }
+
+  .remove:hover {
+    background: rgba(0, 0, 0, 0.8);
+  }
+
   .controls {
     display: flex;
-    gap: 12px;
+    gap: 10px;
     align-items: center;
     flex-wrap: wrap;
+    justify-content: space-between;
   }
+
   .file-btn {
-    background: #f0f0f0;
-    border: 1px solid #ddd;
-    border-radius: 20px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 8px;
     padding: 6px 12px;
     cursor: pointer;
-    font-size: 14px;
+    font-size: 13px;
+    font-weight: 500;
     white-space: nowrap;
+    color: var(--text-muted);
+    transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
   }
+
+  .file-btn:hover {
+    background: var(--bg);
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+
   .place-input {
-    border: 1px solid #ddd;
-    border-radius: 20px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
     padding: 6px 12px;
     font-size: 13px;
     flex: 1;
-    min-width: 140px;
+    min-width: 120px;
+    color: var(--text);
+    background: transparent;
+    transition: border-color var(--dur-fast) var(--ease);
   }
+
+  .place-input::placeholder {
+    color: var(--text-dim);
+  }
+
+  .place-input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
   .track-toggle {
     font-size: 13px;
-    color: #444;
+    color: var(--text-muted);
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     white-space: nowrap;
+    cursor: pointer;
+    transition: color var(--dur-fast) var(--ease);
   }
+
+  .track-toggle:hover {
+    color: var(--text);
+  }
+
+  .track-toggle input[type='checkbox'] {
+    cursor: pointer;
+    accent-color: var(--accent);
+  }
+
   .submit-btn {
-    background: #0066cc;
+    background: var(--accent);
     color: white;
     border: none;
-    border-radius: 20px;
-    padding: 6px 16px;
-    font-size: 14px;
-    cursor: pointer;
-    font-weight: 600;
-  }
-  .submit-btn:disabled {
-    background: #ccc;
-    cursor: not-allowed;
-  }
-  .error {
-    color: #d32f2f;
+    border-radius: 8px;
+    padding: 8px 20px;
     font-size: 13px;
-    margin-top: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease);
+    white-space: nowrap;
+  }
+
+  .submit-btn:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+
+  .submit-btn:disabled {
+    background: var(--border-strong);
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .error {
+    color: #ef4444;
+    font-size: 13px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 8px;
+    line-height: 1.4;
   }
 </style>

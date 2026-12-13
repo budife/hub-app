@@ -1,4 +1,4 @@
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray } from 'drizzle-orm';
 import { db } from '../db/drizzle';
 import { postReactions } from '../db/schema/post-reactions';
 
@@ -60,6 +60,15 @@ export async function findByPost(postId: string) {
   return result;
 }
 
+export async function findByPostIds(postIds: string[]) {
+  if (postIds.length === 0) return [];
+  const result = await db
+    .select()
+    .from(postReactions)
+    .where(inArray(postReactions.postId, postIds));
+  return result;
+}
+
 export async function findByPostAndUser(postId: string, userId: string) {
   const result = await db
     .select()
@@ -77,5 +86,6 @@ export default {
   addReaction,
   removeReaction,
   findByPost,
+  findByPostIds,
   findByPostAndUser,
 };

@@ -1,10 +1,11 @@
 import { redirect } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch, url }) => {
-  const res = await fetch('/api/auth/me', { credentials: 'include' });
-  if (res.ok) {
-    const redirectTo = url.searchParams.get('redirect') || '/';
-    redirect(302, redirectTo);
-  }
+// Auth sekarang satu halaman dengan switcher Login / Daftar.
+// Route lama tetap hidup lewat redirect agar link lama tidak rusak.
+// Query `redirect` diteruskan bila ada.
+export const load: PageLoad = async ({ url }) => {
+  const target = url.searchParams.get('redirect');
+  const suffix = target ? `&redirect=${encodeURIComponent(target)}` : '';
+  redirect(302, `/login?mode=register${suffix}`);
 };

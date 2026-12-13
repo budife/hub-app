@@ -104,8 +104,106 @@ async function rejectUser(c: Context) {
   }
 }
 
+async function resetUserPassword(c: Context) {
+  const role = getUserRole(c);
+
+  if (role !== 'admin') {
+    return c.json(
+      { error: { code: 'FORBIDDEN', message: 'Admin only' } },
+      403
+    );
+  }
+
+  try {
+    const { userId } = await c.req.json();
+
+    if (!userId) {
+      return c.json(
+        { error: { message: 'userId is required' } },
+        400
+      );
+    }
+
+    const user = await usersRepo.findById(userId);
+    if (!user) {
+      return c.json(
+        { error: { message: 'User not found' } },
+        404
+      );
+    }
+
+    // Import auth service to reuse token generation logic
+    const authService = await import('../services/auth.service');
+    
+    // Generate & store reset token
+    const crypto = await import('crypto');
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000);
+    
+    // Helper to hash token (same as in auth.service)
+    const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+    
+    await usersRepo.setResetToken(userId, hashToken(resetToken), resetTokenExpiry);
+
+    const config = await import('../config/env').then(m => m.default);
+    
+    const response: any = {
+      message: 'Password reset token generated',
+      userId,
+      username: user.username,
+      email: user.email,
+    };
+
+    if (config.isDev) {
+      response.dev_resetUrl = `${config.frontendUrl}/reset-password?token=${resetToken}`;
+      response.dev_expiresAt = resetTokenExpiry.toISOString();
+    }
+
+    return c.json({ data: response });
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
+async function listUsers(c: Context) {
+  const role = getUserRole(c);
+
+  if (role !== 'admin') {
+    return c.json(
+      { error: { code: 'FORBIDDEN', message: 'Admin only' } },
+      403
+    );
+  }
+
+  try {
+    const allUsers = await usersRepo.findAll();
+    
+    // Strip password hashes from response
+    const sanitized = allUsers.map((u) => ({
+      id: u.id,
+      username: u.username,
+      display_name: u.display_name,
+      email: u.email,
+      role: u.role,
+      avatar_url: u.avatar_url,
+      bio: u.bio,
+      is_active: u.is_active,
+      last_login_at: u.last_login_at,
+      created_at: u.created_at,
+    }));
+
+    return c.json({ data: sanitized });
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
 export default {
   listPending,
   approveUser,
   rejectUser,
+  resetUserPassword,
+  listUsers,
 };

@@ -1,0 +1,1 @@
+ALTER TABLE "feed_replies" ADD COLUMN "photos" jsonb DEFAULT '[]'::jsonb NOT NULL;

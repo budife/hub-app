@@ -4,42 +4,105 @@
   import type { LayoutProps } from './$types';
   import { page } from '$app/state';
   import { getUser, userStore, resetUser } from '../lib/auth';
+  import {
+    notifState,
+    toastState,
+    loadNotifications,
+    subscribeNotifications,
+    unsubscribeNotifications,
+    markAllRead,
+    hideToast,
+    notifText,
+    notifTimeAgo,
+  } from '../lib/notifications.svelte';
+  import { startRealtime, stopRealtime } from '../lib/realtime';
   import { onMount } from 'svelte';
+import { goto } from '$app/navigation';
 
   let { children, data }: LayoutProps = $props();
 
   let user = $state(data.user);
   let profileOpen = $state(false);
   let loginOpen = $state(false);
+  let notifOpen = $state(false);
+  let rtReady = $state(false);
+
+  let linksEl = $state<HTMLDivElement | null>(null);
+  let pill = $state({ left: 0, width: 0, ready: false });
+
+  function measurePill() {
+    if (!linksEl) return;
+    const el = linksEl.querySelector(`a[data-href="${page.url.pathname}"]`) as HTMLElement | null;
+    if (!el) {
+      pill = { ...pill, ready: false };
+      return;
+    }
+    pill = { left: el.offsetLeft, width: el.offsetWidth, ready: true };
+  }
+
+  $effect(() => {
+    // Recompute on navigation
+    const _path = page.url.pathname;
+    requestAnimationFrame(measurePill);
+  });
 
   let isFullBleed = $derived(data.isFullBleed);
   let isMiniProject = $derived(page.url.pathname.startsWith('/mini-projects/') && page.url.pathname !== '/mini-projects');
-  let showNav = $derived(true);
+  let showNav = $derived(!(data as any).isLanding && Boolean(user));
 
   onMount(() => {
     // Apply seasonal theme
     const season = getCurrentSeason();
     applySeason(season);
 
-    getUser().then((u) => {
-      user = u;
-    });
+    // Server load already resolved the session (including silent refresh);
+    // only hit the API on the client when SSR had no user yet.
+    if (data.user) {
+      // Seed the store so the immediate subscription value is not null.
+      userStore.set(data.user);
+    } else {
+      getUser().then((u) => {
+        user = u;
+      });
+    }
     const unsubscribe = userStore.subscribe((u) => {
       user = u;
     });
     return unsubscribe;
   });
 
+  // Live: realtime feed + notifications, only while signed in.
+  $effect(() => {
+    if (user) {
+      if (!rtReady) {
+        rtReady = true;
+        startRealtime();
+        subscribeNotifications();
+        loadNotifications();
+      }
+    } else if (rtReady) {
+      rtReady = false;
+      stopRealtime();
+      unsubscribeNotifications();
+      notifOpen = false;
+    }
+  });
+
+  // Auto-dismiss toast.
+  $effect(() => {
+    if (!toastState.visible) return;
+    const t = setTimeout(() => hideToast(), 7000);
+    return () => clearTimeout(t);
+  });
+
   const links = [
-    { href: '/', label: 'Dashboard' },
-    { href: '/feed', label: 'Feed' },
-    { href: '/calendar', label: 'Calendar' },
-    { href: '/timeline', label: 'Timeline' },
-    { href: '/review', label: 'Review' },
-    { href: '/map', label: 'Journey' },
-    { href: '/mini-projects', label: 'Mini Projects' },
-    { href: '/scrap-book', label: 'Scrap Book Digital' },
-    { href: '/admin/approvals', label: 'Approvals', adminOnly: true },
+    { href: '/', label: 'Beranda', icon: 'M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z' },
+    { href: '/calendar', label: 'Calendar', icon: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z' },
+    { href: '/timeline', label: 'Timeline', icon: 'M12 8v4l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z' },
+    { href: '/review', label: 'Review', icon: 'M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17l-5.3 2.6 1-5.8L3.5 9.7l5.9-.9z' },
+    { href: '/map', label: 'Journey', icon: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14' },
+    { href: '/mini-projects', label: 'Mini Projects', icon: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' },
+    { href: '/scrap-book', label: 'Scrap Book Digital', icon: 'M6 4h12v17l-6-3.5L6 21z' },
   ];
 
   async function logout() {
@@ -48,6 +111,9 @@
     } finally {
       resetUser();
       user = null;
+      profileOpen = false;
+      notifOpen = false;
+      goto('/login');
     }
   }
 
@@ -65,12 +131,17 @@
       profileOpen = false;
       loginOpen = false;
     }
+    if (!target.closest('.notif-wrap')) {
+      notifOpen = false;
+    }
   }
 </script>
 
 <svelte:head>
   <link rel="icon" href={favicon} />
 </svelte:head>
+
+<svelte:window onclick={handleClickOutside} />
 
 <div class="app-shell">
   {#if showNav}
@@ -81,27 +152,90 @@
 
     <div class="links">
       {#each links as l}
-        {#if !l.adminOnly || user?.role === 'admin'}
-          <a href={l.href} class:active={page.url.pathname === l.href}>{l.label}</a>
-        {/if}
+        <a href={l.href} class:active={page.url.pathname === l.href}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={l.icon} /></svg>
+          <span>{l.label}</span>
+        </a>
       {/each}
+    </div>
 
+    <div class="nav-actions">
       {#if user}
+        <div class="notif-wrap">
+          <button class="nav-btn bell-btn" class:open={notifOpen} type="button" onclick={() => (notifOpen = !notifOpen)} aria-label="Notifikasi" aria-expanded={notifOpen}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none">
+              <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+            </svg>
+            {#if notifState.unread > 0}<span class="notif-badge">{notifState.unread > 9 ? '9+' : notifState.unread}</span>{/if}
+          </button>
+          {#if notifOpen}
+            <div class="notif-panel">
+              <div class="notif-head">
+                <span>Notifikasi</span>
+                {#if notifState.unread > 0}
+                  <button class="notif-read" type="button" onclick={markAllRead}>Tandai dibaca</button>
+                {/if}
+              </div>
+              {#if notifState.items.length === 0}
+                <p class="notif-empty">Belum ada notifikasi</p>
+              {:else}
+                {#each notifState.items as n (n.id)}
+                  <button
+                    class="notif-item"
+                    class:unread={!n.read}
+                    type="button"
+                    onclick={() => {
+                      notifOpen = false;
+                      markAllRead();
+                      goto('/feed');
+                    }}
+                  >
+                    <span class="notif-text">{notifText(n)}</span>
+                    <span class="notif-time">{notifTimeAgo(n.createdAt)}</span>
+                  </button>
+                {/each}
+              {/if}
+            </div>
+          {/if}
+        </div>
         <div class="dropdown" class:open={profileOpen}>
-          <button class="nav-btn dropdown-toggle" onclick={toggleProfile}>
-            Profil
-            <span class="caret"></span>
+          <button class="nav-btn profile-trigger" class:open={profileOpen} type="button" onclick={toggleProfile} aria-expanded={profileOpen} aria-label="Menu akun">
+            <span class="dropdown-avatar">
+              {#if user.avatarUrl}
+                <img src={user.avatarUrl} alt="" />
+              {:else}
+                {(user.displayName || user.username).slice(0, 2).toUpperCase()}
+              {/if}
+            </span>
+            <span class="profile-chevron" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </span>
           </button>
           <div class="dropdown-menu">
-            <a href="/profile" class="dropdown-item" onclick={toggleProfile}>
-              <span class="dropdown-icon">⚙️</span>
-              Pengaturan
+            <a class="dropdown-head" href={`/${user.username}`} onclick={toggleProfile}>
+              <span class="dropdown-avatar-lg">
+                {#if user.avatarUrl}
+                  <img src={user.avatarUrl} alt="" />
+                {:else}
+                  {(user.displayName || user.username).slice(0, 2).toUpperCase()}
+                {/if}
+              </span>
+              <span class="dropdown-head-name">
+                <span class="dropdown-head-display">{user.displayName || user.username}</span>
+                <span class="dropdown-head-email">{user.email || '-'}</span>
+              </span>
             </a>
+
             <div class="dropdown-divider"></div>
-            <button class="dropdown-item" onclick={logout}>
-              <span class="dropdown-icon">🚪</span>
-              Logout ({user.username})
-            </button>
+
+            <a href="/settings" class="dropdown-item" onclick={toggleProfile}>Settings</a>
+
+            <div class="dropdown-divider"></div>
+
+            <button class="dropdown-item logout-item" onclick={logout}>Logout</button>
           </div>
         </div>
       {:else}
@@ -126,16 +260,23 @@
   </nav>
   {/if}
 
-  <main class:full-screen={isFullBleed} class:mini-project={isMiniProject} class:content-container={!isFullBleed && !isMiniProject}>
+  <main class:full-screen={isFullBleed} class:mini-project={isMiniProject} class:landing-mode={!showNav} class:content-container={!isFullBleed && !isMiniProject && showNav}>
     {@render children()}
   </main>
+
+  {#if toastState.visible}
+    <button class="toast" type="button" onclick={() => { hideToast(); goto('/feed'); }}>
+      {toastState.text}
+      <span class="toast-action">Buka</span>
+    </button>
+  {/if}
 </div>
 
 <style>
   :global(body) {
     margin: 0;
-    background: var(--bg);
-    color: var(--text);
+    background: #ffffff;
+    color: #1f2937;
     font-family: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   }
 
@@ -153,11 +294,9 @@
     position: sticky;
     top: 0;
     z-index: 100;
-    background: rgba(15, 20, 25, 0.75);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border-bottom: 1px solid var(--border);
-    color: var(--text);
+    background: #ffffff;
+    border-bottom: 1px solid #e5e7eb;
+    color: #1f2937;
     flex-shrink: 0;
     gap: 1.5rem;
   }
@@ -170,26 +309,30 @@
   }
 
   .brand {
-    font-size: 1.1rem;
-    font-weight: 800;
-    background: linear-gradient(120deg, var(--text) 0%, var(--accent-soft) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #111827;
     text-decoration: none;
-    letter-spacing: 0.3px;
+    letter-spacing: -0.01em;
   }
 
   .links {
     display: flex;
-    gap: 0.25rem;
+    gap: 0.15rem;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: center;
     flex: 1;
   }
 
   .links a {
-    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .links a {
+    color: #6b7280;
     text-decoration: none;
     font-size: 0.8rem;
     font-weight: 500;
@@ -200,19 +343,26 @@
 
   .links a:hover {
     color: var(--accent);
-    background: var(--accent-bg);
+    background: #f3f4f6;
   }
 
   .links a.active {
     color: var(--accent);
-    background: var(--accent-bg-strong);
+    background: var(--accent-bg);
     font-weight: 600;
+  }
+
+  .nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
   }
 
   .nav-btn {
     background: transparent;
-    border: 1px solid var(--border-strong);
-    color: var(--text);
+    border: 1px solid #d1d5db;
+    color: #1f2937;
     border-radius: 8px;
     padding: 0.35rem 0.8rem;
     font-size: 0.8rem;
@@ -223,9 +373,73 @@
   }
 
   .nav-btn:hover {
-    background: var(--accent-bg);
+    background: #f3f4f6;
     color: var(--accent);
     border-color: var(--accent);
+  }
+
+  .bell-btn {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .bell-btn svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+
+  .bell-btn.open {
+    background: #f3f4f6;
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .profile-trigger {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 50%;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+  }
+
+  .profile-trigger .dropdown-avatar {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+  }
+
+  .profile-trigger.open {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-bg);
+  }
+
+  .profile-chevron {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    border: 1px solid #d1d5db;
+    color: #6b7280;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+    box-sizing: border-box;
+    pointer-events: none;
   }
 
   /* Dropdown */
@@ -233,10 +447,9 @@
     position: relative;
   }
 
-  .dropdown.open .dropdown-toggle {
-    background: var(--accent-bg);
+  .dropdown.open .profile-trigger {
+    background: #f3f4f6;
     color: var(--accent);
-    border-color: var(--accent);
   }
 
   .dropdown-toggle {
@@ -255,7 +468,7 @@
     vertical-align: middle;
     border-left: 4px solid transparent;
     border-right: 4px solid transparent;
-    border-top: 4px solid var(--text-muted);
+    border-top: 4px solid #6b7280;
     transition: transform 0.2s ease;
   }
 
@@ -265,15 +478,14 @@
 
   .dropdown-menu {
     position: absolute;
-    top: calc(100% + 8px);
+    top: calc(100% + 6px);
     right: 0;
-    min-width: 180px;
-    background: var(--surface-solid);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.42);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    width: 236px;
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
     display: none;
     z-index: 1000;
     padding: 0.4rem;
@@ -282,18 +494,118 @@
 
   .dropdown.open .dropdown-menu {
     display: block;
-    animation: slideDown 0.15s ease;
   }
 
-  @keyframes slideDown {
-    from {
-      opacity: 0;
-      transform: translateY(-8px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
+  .dropdown-head {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.65rem 0.7rem;
+    text-decoration: none;
+    color: inherit;
+  }
+
+  .dropdown-head:hover .dropdown-head-display {
+    text-decoration: underline;
+  }
+
+  .dropdown-avatar-lg {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+  }
+
+  .dropdown-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+  }
+
+  .dropdown-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .dropdown-avatar-lg {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+  }
+
+  .dropdown-avatar-lg img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .dropdown-head-name {
+    min-width: 0;
+  }
+
+  .dropdown-head-display {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #1f2937;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dropdown-head-email {
+    font-size: 0.72rem;
+    color: #6b7280;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dropdown-badge {
+    margin-left: auto;
+    min-width: 20px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .logout-item {
+    color: #b91c1c !important;
+  }
+
+  .logout-item:hover {
+    background: #fef2f2 !important;
+    color: #991b1b !important;
   }
 
   .dropdown-item {
@@ -301,7 +613,7 @@
     align-items: center;
     gap: 0.6rem;
     padding: 0.55rem 0.85rem;
-    color: var(--text);
+    color: #1f2937;
     text-decoration: none;
     font-size: 0.8rem;
     font-weight: 500;
@@ -315,7 +627,7 @@
   }
 
   .dropdown-item:hover {
-    background: var(--accent-bg);
+    background: #f3f4f6;
     color: var(--accent);
   }
 
@@ -328,7 +640,7 @@
 
   .dropdown-divider {
     height: 1px;
-    background: var(--border);
+    background: #e5e7eb;
     margin: 0.3rem 0;
   }
 
@@ -361,6 +673,12 @@
     box-sizing: border-box;
   }
 
+  main.landing-mode {
+    flex: 1;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
   /* Mini Projects Nav */
   .mini-projects-nav {
     background: var(--surface);
@@ -376,6 +694,134 @@
     align-items: center;
     gap: 1rem;
     flex-wrap: wrap;
+  }
+
+  /* Notifications */
+  .notif-wrap {
+    position: relative;
+  }
+
+  .bell-btn {
+    position: relative;
+    padding-right: 0;
+  }
+
+  .notif-badge {
+    position: absolute;
+    top: -7px;
+    right: -5px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .notif-panel {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    width: min(340px, calc(100vw - 2rem));
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+    z-index: 1001;
+    overflow: hidden;
+  }
+
+  .notif-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 0.8rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+    border-bottom: 1px solid #e5e7eb;
+  }
+
+  .notif-read {
+    background: none;
+    border: none;
+    color: var(--accent);
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .notif-empty {
+    margin: 0;
+    padding: 1rem 0.8rem;
+    font-size: 0.8rem;
+    color: #6b7280;
+  }
+
+  .notif-item {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: none;
+    border-bottom: 1px solid #f1f2f4;
+    padding: 0.6rem 0.8rem;
+    font-size: 0.8rem;
+    color: #1f2937;
+    cursor: pointer;
+  }
+
+  .notif-item:last-child {
+    border-bottom: none;
+  }
+
+  .notif-item:hover {
+    background: #f9fafb;
+  }
+
+  .notif-item.unread {
+    background: #f0f7ff;
+  }
+
+  .notif-text {
+    flex: 1;
+    line-height: 1.4;
+  }
+
+  .notif-time {
+    font-size: 0.7rem;
+    color: #6b7280;
+    white-space: nowrap;
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 1.25rem;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    background: #111827;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: 0.65rem 1rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+    z-index: 2000;
+  }
+
+  .toast-action {
+    font-weight: 700;
+    color: #93c5fd;
   }
 
   @media (max-width: 768px) {

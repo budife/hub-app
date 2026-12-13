@@ -13,6 +13,20 @@ async function listFeed(c: Context) {
   return c.json(result);
 }
 
+async function listByUser(c: Context) {
+  const username = c.req.param('username');
+  const limit = parseInt(c.req.query('limit') || '20');
+  const offset = parseInt(c.req.query('offset') || '0');
+  const result = await feedPostsService.listByUser(username, limit, offset);
+  if (!result) {
+    return c.json(
+      { error: { code: 'NOT_FOUND', message: 'User not found' } },
+      404
+    );
+  }
+  return c.json(result);
+}
+
 async function getPost(c: Context) {
   const id = c.req.param('id');
   const post = await feedPostsService.getPost(id);
@@ -142,12 +156,81 @@ async function removeReaction(c: Context) {
   }
 }
 
+async function addReply(c: Context) {
+  const userId = getUserId(c);
+  if (!userId) {
+    return c.json(
+      { error: { code: 'UNAUTHORIZED', message: 'Auth required' } },
+      401
+    );
+  }
+
+  const postId = c.req.param('id');
+  const body = await c.req.json();
+  const { content, photos } = body;
+
+  if (!content || typeof content !== 'string' || !content.trim()) {
+    return c.json(
+      { error: { code: 'REQUEST_ERROR', message: 'content required' } },
+      400
+    );
+  }
+
+  try {
+    const reply = await feedPostsService.addReply(
+      userId,
+      postId,
+      content.trim(),
+      photos || []
+    );
+    return c.json({ data: reply }, 201);
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
+async function getReplies(c: Context) {
+  const postId = c.req.param('id');
+  try {
+    const replies = await feedPostsService.getReplies(postId);
+    return c.json({ data: replies });
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
+async function getPhoto(c: Context) {
+  const kind = c.req.param('kind') as 'post' | 'reply';
+  const id = c.req.param('id');
+  const index = parseInt(c.req.query('index') || c.req.param('index') || '0');
+
+  try {
+    const result = await feedPostsService.getPhotoBytes(kind, id, index);
+    if (!result) {
+      return c.json({ error: { message: 'Photo not found' } }, 404);
+    }
+    c.header('Content-Type', result.mime);
+    c.header('Cache-Control', 'public, max-age=31536000, immutable');
+    c.header('Vary', 'Accept-Encoding');
+    return c.body(result.buffer);
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
 export default {
   listFeed,
+  listByUser,
   getPost,
   createPost,
   updatePost,
   deletePost,
   addReaction,
   removeReaction,
+  addReply,
+  getReplies,
+  getPhoto,
 };

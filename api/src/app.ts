@@ -14,6 +14,9 @@ import postsRoutes from './routes/posts.routes';
 import feedPostsRoutes from './routes/feed-posts.routes';
 import adminRoutes from './routes/admin.routes';
 import oauthRoutes from './routes/oauth.routes';
+import notificationsRoutes from './routes/notifications.routes';
+import usersRoutes from './routes/users.routes';
+import realtimeRoutes from './routes/realtime.routes';
 import healthRoutes from './routes/health.routes';
 import userColorsRoutes from './routes/user-colors.routes';
 
@@ -62,6 +65,9 @@ app.route('/api/posts', postsRoutes);
 app.route('/api/feed', feedPostsRoutes);
 app.route('/api/admin', adminRoutes);
 app.route('/api/colors', userColorsRoutes);
+app.route('/api/notifications', notificationsRoutes);
+app.route('/api/users', usersRoutes);
+app.route('/api', realtimeRoutes);
 
 // 404
 app.notFound((c) => c.json({ error: { code: 'NOT_FOUND', message: `Route ${c.req.method} ${c.req.path} not found` } }, 404));

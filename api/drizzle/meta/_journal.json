@@ -15,6 +15,34 @@
       "when": 1797052629418,
       "tag": "0001_steep_gabe_jones",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797079377015,
+      "tag": "0002_broad_nomad",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797091689587,
+      "tag": "0003_optimal_sally_floyd",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797141981094,
+      "tag": "0004_majestic_trish_tilby",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797163999545,
+      "tag": "0005_lovely_epoch",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,21 @@
 // SvelteKit API client (cookie-based auth, credentials: include)
 const BASE = '';
 
-export async function api(path: string, options: RequestInit = {}) {
+let refreshing: Promise<boolean> | null = null;
+
+function refreshSession(): Promise<boolean> {
+  if (!refreshing) {
+    refreshing = fetch('/api/auth/refresh', { method: 'POST', credentials: 'include' })
+      .then((r) => r.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshing = null;
+      });
+  }
+  return refreshing;
+}
+
+async function request(path: string, options: RequestInit = {}): Promise<any> {
   const res = await fetch(`${BASE}${path}`, {
     ...options,
     credentials: 'include',
@@ -10,11 +24,39 @@ export async function api(path: string, options: RequestInit = {}) {
       ...(options.headers || {}),
     },
   });
+
+  // Access token can expire while the page is open (or after a long-lived tab):
+  // silently refresh once and retry, otherwise fall back to the real error.
+  if (res.status === 401 && !(options as any).__retried) {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      const retry = await fetch(`${BASE}${path}`, {
+        ...options,
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options.headers || {}),
+        },
+      } as RequestInit);
+      if (retry.ok) return retry.json();
+      if (retry.status !== 401) {
+        const err = await retry.json().catch(() => ({}));
+        throw new Error(err?.error?.message || `Request failed: ${retry.status}`);
+      }
+    }
+  }
+
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err?.error?.message || `Request failed: ${res.status}`);
+    const e = new Error(err?.error?.message || `Request failed: ${res.status}`) as Error & { status?: number };
+    e.status = res.status;
+    throw e;
   }
   return res.json();
+}
+
+export async function api(path: string, options: RequestInit = {}) {
+  return request(path, options);
 }
 
 export const auth = {
@@ -31,8 +73,13 @@ export const auth = {
     bio?: string | null;
     avatarUrl?: string | null;
   }) => api('/api/auth/me', { method: 'PATCH', body: JSON.stringify(data) }),
+  // avatar data URL can exceed the default zod max(500), widened in api service
   changePassword: (currentPassword: string, newPassword: string) =>
     api('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
+  forgotPassword: (email: string) =>
+    api('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
+  resetPassword: (token: string, newPassword: string) =>
+    api('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, newPassword }) }),
 };
 
 export const posts = {
@@ -62,6 +109,10 @@ export const feed = {
     api(`/api/feed/${postId}/reactions`, { method: 'POST', body: JSON.stringify({ emoji }) }),
   unreact: (postId: string, emoji: string) =>
     api(`/api/feed/${postId}/reactions/${encodeURIComponent(emoji)}`, { method: 'DELETE' }),
+  reply: (postId: string, content: string) =>
+    api(`/api/feed/${postId}/replies`, { method: 'POST', body: JSON.stringify({ content }) }),
+  getReplies: (postId: string) =>
+    api(`/api/feed/${postId}/replies`),
 };
 
 export const admin = {
@@ -69,6 +120,8 @@ export const admin = {
   approve: (id: string) => api(`/api/admin/approvals/${id}/approve`, { method: 'PATCH', body: JSON.stringify({}) }),
   reject: (id: string, reason?: string) =>
     api(`/api/admin/approvals/${id}/reject`, { method: 'PATCH', body: JSON.stringify({ reason: reason || null }) }),
+  resetUserPassword: (userId: string) =>
+    api(`/api/admin/users/${userId}/reset-password`, { method: 'POST', body: JSON.stringify({ userId }) }),
 };
 
 export const oauth = {

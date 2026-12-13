@@ -1,6 +1,7 @@
 // Shared auth state: one /api/auth/me request per page load, shared by
 // the layout and any page that needs the current user.
 import { readable, writable } from 'svelte/store';
+import { auth as authApi } from './api';
 
 let cached: any = null;
 let loaded = false;
@@ -10,8 +11,8 @@ export async function getUser(force = false): Promise<any> {
   if (loaded && !force) return cached;
 
   if (!inflight) {
-    inflight = fetch('/api/auth/me', { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
+    inflight = authApi
+      .me()
       .then((json) => {
         cached = json?.data ?? null;
         loaded = true;

@@ -3,67 +3,73 @@
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<meta name="theme-color" content="#0f1419" />
+		<meta name="theme-color" content="#ffffff" />
 		<meta name="text-scale" content="scale" />
 		<style>
 			:root {
-				/* Dark base — fixed all year */
-				--bg: #0f1419;
-				--bg-elevated: #151b24;
-				--surface: rgba(24, 31, 42, 0.72);
-				--surface-solid: #1a2230;
-				--surface-hover: rgba(38, 48, 63, 0.8);
-				--border: rgba(148, 163, 184, 0.14);
-				--border-strong: rgba(148, 163, 184, 0.26);
-				--text: #e6edf6;
-				--text-muted: #94a3b8;
-				--text-dim: #64748b;
+				/* Light base */
+				--bg: #f6f8fa;
+				--bg-elevated: #ffffff;
+				--surface: #ffffff;
+				--surface-solid: #ffffff;
+				--surface-hover: #f3f4f6;
+				--border: rgba(15, 23, 42, 0.06);
+				--border-strong: rgba(15, 23, 42, 0.12);
+				--text: #0f172a;
+				--text-muted: #64748b;
+				--text-dim: #94a3b8;
 				--frost: 16px;
 
+				/* Motion */
+				--ease: cubic-bezier(0.22, 1, 0.36, 1);
+				--dur-fast: 200ms;
+				--dur: 240ms;
+				--dur-slow: 300ms;
+
 				/* Seasonal accent — default winter */
-				--accent-rgb: 96, 165, 250;
+				--accent-rgb: 37, 99, 235;
 				--accent: rgb(var(--accent-rgb));
-				--accent-hover: #93c5fd;
-				--accent-soft: #93c5fd;
+				--accent-hover: #1d4ed8;
+				--accent-soft: #60a5fa;
 				--accent-soft-2: #dbeafe;
 				--accent-muted: #1d4ed8;
-				--accent-bg: rgba(var(--accent-rgb), 0.09);
-				--accent-bg-strong: rgba(var(--accent-rgb), 0.18);
-				--accent-glow: rgba(var(--accent-rgb), 0.22);
-				--shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.32);
-				--shadow-strong: 0 14px 36px rgba(0, 0, 0, 0.42);
-				--danger: #f87171;
+				--accent-bg: rgba(var(--accent-rgb), 0.08);
+				--accent-bg-strong: rgba(var(--accent-rgb), 0.14);
+				--accent-glow: rgba(var(--accent-rgb), 0.12);
+				--shadow-soft: 0 2px 12px rgba(15, 23, 42, 0.04);
+				--shadow-strong: 0 8px 24px rgba(15, 23, 42, 0.08);
+				--danger: #ef4444;
 			}
 
 			/* ---- Seasonal accent rotation ---- */
 			[data-season='spring'] {
-				--accent-rgb: 52, 211, 153;
-				--accent-hover: #6ee7b7;
+				--accent-rgb: 16, 185, 129;
+				--accent-hover: #10b981;
 				--accent-soft: #6ee7b7;
 				--accent-soft-2: #d1fae5;
 				--accent-muted: #059669;
 			}
 
 			[data-season='summer'] {
-				--accent-rgb: 251, 191, 36;
-				--accent-hover: #fcd34d;
+				--accent-rgb: 245, 158, 11;
+				--accent-hover: #f59e0b;
 				--accent-soft: #fcd34d;
 				--accent-soft-2: #fef3c7;
 				--accent-muted: #b45309;
 			}
 
 			[data-season='autumn'] {
-				--accent-rgb: 251, 146, 60;
-				--accent-hover: #fdba74;
-				--accent-soft: #fdba74;
+				--accent-rgb: 217, 119, 6;
+				--accent-hover: #d97706;
+				--accent-soft: #fb923c;
 				--accent-soft-2: #fed7aa;
-				--accent-muted: #c2410c;
+				--accent-muted: #b45309;
 			}
 
 			[data-season='winter'] {
-				--accent-rgb: 96, 165, 250;
-				--accent-hover: #93c5fd;
-				--accent-soft: #93c5fd;
+				--accent-rgb: 37, 99, 235;
+				--accent-hover: #1d4ed8;
+				--accent-soft: #60a5fa;
 				--accent-soft-2: #dbeafe;
 				--accent-muted: #1d4ed8;
 			}
@@ -73,16 +79,12 @@
 			}
 
 			html {
-				color-scheme: dark;
+				color-scheme: light;
 			}
 
 			body {
 				margin: 0;
-				background:
-					radial-gradient(1200px 600px at 12% -10%, rgba(var(--accent-rgb), 0.10), transparent 60%),
-					radial-gradient(900px 500px at 88% 0%, rgba(var(--accent-rgb), 0.06), transparent 55%),
-					var(--bg);
-				background-attachment: fixed;
+				background: #f6f8fa;
 				color: var(--text);
 				font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 				line-height: 1.6;
@@ -99,12 +101,10 @@
 
 			.glass,
 			.glass-card {
-				background: var(--surface);
+				background: #ffffff;
 				border: 1px solid var(--border);
 				border-radius: 16px;
-				padding: 1.5rem;
-				backdrop-filter: blur(var(--frost));
-				-webkit-backdrop-filter: blur(var(--frost));
+				padding: 24px;
 				box-shadow: var(--shadow-soft);
 			}
 
@@ -144,7 +144,7 @@
 				border-radius: 10px;
 				border: 1px solid transparent;
 				background: var(--accent);
-				color: #0b1220;
+				color: #ffffff;
 				font-weight: 650;
 				font-size: 0.9rem;
 				text-decoration: none;
@@ -157,18 +157,9 @@
 				box-shadow: 0 0 0 3px var(--accent-bg);
 			}
 
-			.btn:focus-visible {
-				outline: 2px solid var(--accent-soft);
-				outline-offset: 2px;
-			}
-
-			.btn:active {
-				transform: translateY(1px);
-			}
-
 			.btn-primary {
 				background: var(--accent);
-				color: #0b1220;
+				color: #ffffff;
 				border-color: var(--accent);
 			}
 
@@ -296,15 +287,13 @@
 				display: flex;
 				flex-direction: column;
 				gap: 0.4rem;
-				padding: 1.25rem;
+				padding: 24px;
 				text-decoration: none;
-				background: var(--surface);
+				background: #ffffff;
 				border: 1px solid var(--border);
 				border-radius: 16px;
-				backdrop-filter: blur(var(--frost));
-				-webkit-backdrop-filter: blur(var(--frost));
 				box-shadow: var(--shadow-soft);
-				transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+				transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), border-color var(--dur) var(--ease);
 			}
 
 			.card:hover {
@@ -347,6 +336,32 @@
 				color: var(--accent);
 				background: var(--accent-bg);
 				border: 1px solid var(--accent-bg-strong);
+			}
+
+			/* ---- Motion ---- */
+			@keyframes fadeUp {
+				from {
+					opacity: 0;
+					transform: translateY(8px);
+				}
+				to {
+					opacity: 1;
+					transform: translateY(0);
+				}
+			}
+
+			.animate-in {
+				animation: fadeUp var(--dur-slow) var(--ease) both;
+			}
+
+			@media (prefers-reduced-motion: reduce) {
+				*,
+				*::before,
+				*::after {
+					animation-duration: 0.01ms !important;
+					animation-iteration-count: 1 !important;
+					transition-duration: 0.01ms !important;
+				}
 			}
 		</style>
 		<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />

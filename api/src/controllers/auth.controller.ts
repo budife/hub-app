@@ -90,7 +90,7 @@ const updateProfileSchema = z.object({
   displayName: z.string().min(1).max(100).optional(),
   email: z.string().max(255).nullable().optional(),
   bio: z.string().max(1000).nullable().optional(),
-  avatarUrl: z.string().max(500).nullable().optional(),
+  avatarUrl: z.string().max(400_000).nullable().optional(),
 });
 
 async function updateProfile(c: Context) {
@@ -104,4 +104,33 @@ async function updateProfile(c: Context) {
   return c.json({ data });
 }
 
-export default { login, register, refresh, logout, changePassword, me, updateProfile };
+const forgotPasswordSchema = z.object({
+  email: z.string().email(),
+});
+
+async function forgotPassword(c: Context) {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = forgotPasswordSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Valid email required' } }, 400);
+  }
+  const result = await authService.forgotPassword(parsed.data.email);
+  return c.json(result);
+}
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(1),
+  newPassword: z.string().min(8),
+});
+
+async function resetPassword(c: Context) {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = resetPasswordSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid input' } }, 400);
+  }
+  const result = await authService.resetPassword(parsed.data.token, parsed.data.newPassword);
+  return c.json(result);
+}
+
+export default { login, register, refresh, logout, changePassword, me, updateProfile, forgotPassword, resetPassword };

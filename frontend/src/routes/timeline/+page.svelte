@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import PageContainer from '#lib/components/PageContainer.svelte';
 
   type Item = {
     id: string; date: string; title: string;

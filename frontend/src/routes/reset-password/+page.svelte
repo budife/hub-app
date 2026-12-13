@@ -3,27 +3,41 @@
   import { page } from '$app/state';
   import { auth } from '../../lib/api';
 
-  let username = $state('');
   let password = $state('');
-  let displayName = $state('');
+  let confirmPassword = $state('');
   let error = $state('');
+  let success = $state('');
   let loading = $state(false);
 
-  const redirectTo = page.url.searchParams.get('redirect') || '/feed';
+  const token = page.url.searchParams.get('token') || '';
 
   async function submit(e: Event) {
     e.preventDefault();
     error = '';
+    success = '';
+
+    if (!token) {
+      error = 'Token reset tidak ditemukan';
+      return;
+    }
+
+    if (password.length < 8) {
+      error = 'Password minimal 8 karakter';
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      error = 'Password tidak cocok';
+      return;
+    }
+
     loading = true;
     try {
-      await auth.register(username, password, displayName || undefined);
-      error = ''; // Clear error on success
-      // Show success message
-      const msg = `Akun ${username} berhasil dibuat. Silakan tunggu persetujuan admin.`;
-      alert(msg);
-      goto('/login');
+      await auth.resetPassword(token, password);
+      success = 'Password berhasil direset. Mengarahkan ke login...';
+      setTimeout(() => goto('/login'), 2000);
     } catch (err: any) {
-      error = err.message || 'Registrasi gagal';
+      error = err.message || 'Gagal reset password';
     } finally {
       loading = false;
     }
@@ -31,41 +45,35 @@
 </script>
 
 <svelte:head>
-  <title>Daftar Akun - Hub App</title>
+  <title>Reset Password - Hub App</title>
 </svelte:head>
 
 <div class="auth-card glass-card">
-  <h1>Daftar Akun</h1>
-  <p class="subtitle">Daftar untuk mendapatkan akses. Admin akan menyetujui dalam waktu singkat.</p>
-
   <form onsubmit={submit}>
-    {#if error}<p class="error-msg">{error}</p>{/if}
-    <input 
-      bind:value={username} 
-      placeholder="Username" 
-      required 
-      autocomplete="username"
-      disabled={loading}
-    />
+    <h1>Reset Password</h1>
+    {#if error}<p class="error">{error}</p>{/if}
+    {#if success}<p class="success">{success}</p>{/if}
+    {#if !token}<p class="error">Token tidak valid atau sudah kadaluarsa</p>{/if}
     <input 
       bind:value={password} 
       type="password" 
-      placeholder="Password (min. 8 karakter)" 
+      placeholder="Password Baru" 
       required 
       autocomplete="new-password"
-      disabled={loading}
+      disabled={!token || loading}
     />
     <input 
-      bind:value={displayName} 
-      placeholder="Nama Tampilan (opsional)" 
-      disabled={loading}
+      bind:value={confirmPassword} 
+      type="password" 
+      placeholder="Konfirmasi Password" 
+      required 
+      autocomplete="new-password"
+      disabled={!token || loading}
     />
-    <button type="submit" disabled={loading}>
-      {loading ? 'Mendaftarkan...' : 'Daftar'}
-    </button>
+    <button type="submit" disabled={!token || loading}>{loading ? 'Memproses...' : 'Reset Password'}</button>
     <div class="auth-footer">
-      <span>Sudah punya akun?</span>
-      <a href="/login">Masuk</a>
+      <span>Sudah bisa login?</span>
+      <a href="/login">Ke login</a>
     </div>
   </form>
 </div>
@@ -87,23 +95,29 @@
     font-size: 1.6rem;
     letter-spacing: -0.5px;
     text-align: center;
-    margin: 0 0 0.3rem;
+    margin: 0 0 0.5rem;
   }
-  .subtitle {
-    text-align: center;
-    color: var(--text-muted);
-    font-size: 0.9rem;
-    margin: 0 0 1.2rem;
-  }
-  .error-msg {
+  .error {
     color: var(--accent);
     font-weight: 600;
-    font-size: 0.9rem;
-    margin: 0 0 0.6rem;
-    padding: 0.8rem 1rem;
+    font-size: 0.85rem;
+    margin: 0;
+    padding: 0.6rem 0.8rem;
     background: var(--accent-bg);
     border-radius: 8px;
     border: 1px solid var(--border-strong);
+    text-align: center;
+  }
+  .success {
+    color: #22c55e;
+    font-weight: 600;
+    font-size: 0.85rem;
+    margin: 0;
+    padding: 0.6rem 0.8rem;
+    background: rgba(34, 197, 94, 0.1);
+    border-radius: 8px;
+    border: 1px solid rgba(34, 197, 94, 0.3);
+    text-align: center;
   }
   input {
     border: 1px solid var(--border);
@@ -121,7 +135,7 @@
     box-shadow: 0 0 0 3px var(--accent-glow);
   }
   input:disabled {
-    opacity: 0.6;
+    opacity: 0.5;
     cursor: not-allowed;
   }
   button[type="submit"] {
