@@ -40,7 +40,27 @@ function getUserId(c: Context) {
   return user ? user.sub : null;
 }
 
+function parseChecklist(raw: any) {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function bool(raw: any): boolean | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  return raw === true || raw === 'true';
+}
+
 async function list(c: Context) {
+  if (c.req.query('upcoming') === '1') {
+    const result = await postsService.listUpcoming(getUserId(c), c.req.query('limit'));
+    return c.json(result);
+  }
   const result = await postsService.listPosts(getUserId(c), c.req.query());
   return c.json(result);
 }
@@ -80,6 +100,20 @@ async function create(c: Context) {
   const startTime = body.startTime || null;
   const endTime = body.endTime || null;
   const allDay = String(body.allDay) === 'true';
+  const isPlan = bool(body.isPlan) ?? false;
+  const planStatus = (body.planStatus as string) || (isPlan ? (dateKey ? 'scheduled' : 'idea') : undefined);
+  const tags = (body.tags as string) || null;
+  const checklist = parseChecklist(body.checklist);
+
+  // Wall guard: users may only create posts in their own space.
+  const wallUserId = (body.wall_user_id as string) || (body.wallUserId as string) || null;
+  const targetUserId = (body.target_user_id as string) || (body.targetUserId as string) || null;
+  if (wallUserId && wallUserId !== user.sub) {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Tidak bisa menulis di profil user lain' } }, 403);
+  }
+  if (targetUserId && targetUserId !== user.sub) {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Tidak bisa menulis di profil user lain' } }, 403);
+  }
   
   // Handle photos
   const photoFiles: (File | string)[] = [];
@@ -111,9 +145,13 @@ async function create(c: Context) {
     review: review || null,
     location: location || null,
     photos: [],
-    startTime,
+startTime,
     endTime,
     allDay,
+    isPlan,
+    planStatus,
+    tags,
+    checklist,
   });
   const postId = postResult.data.id;
 
@@ -151,6 +189,12 @@ async function update(c: Context) {
   const startTime = body.startTime || null;
   const endTime = body.endTime || null;
   const allDay = String(body.allDay) === 'true';
+  const dateKey = (body.dateKey as string) || (body.date_key as string);
+  const isPlan = bool(body.isPlan);
+  const planStatus = (body.planStatus as string) || undefined;
+  const tags = (body.tags as string) ?? null;
+  const checklist = parseChecklist(body.checklist);
+  const completedAt = body.completedAt === undefined || body.completedAt === '' ? null : new Date(body.completedAt as string);
 
   // Handle photos
   const photoFiles: (File | string)[] = [];
@@ -181,6 +225,12 @@ async function update(c: Context) {
   if (startTime !== undefined) updateBody.startTime = startTime;
   if (endTime !== undefined) updateBody.endTime = endTime;
   if (allDay !== undefined) updateBody.allDay = allDay;
+  if (dateKey !== undefined) updateBody.dateKey = dateKey;
+  if (isPlan !== undefined) updateBody.isPlan = isPlan;
+  if (planStatus !== undefined) updateBody.planStatus = planStatus;
+  if (tags !== undefined) updateBody.tags = tags;
+  if (checklist !== undefined) updateBody.checklist = checklist;
+  if (body.completedAt !== undefined) updateBody.completedAt = completedAt;
 
   // Save new uploaded photos
   if (photoFiles.length > 0) {
@@ -192,6 +242,13 @@ async function update(c: Context) {
   return c.json(result);
 }
 
+async function postToFeed(c: Context) {
+  const user = c.get('user') as any;
+  const id = c.req.param('id');
+  const result = await postsService.postMomentToFeed(user.sub, id);
+  return c.json(result);
+}
+
 async function remove(c: Context) {
   const user = c.get('user') as any;
   const id = c.req.param('id');
@@ -199,5 +256,19 @@ async function remove(c: Context) {
   return c.json({ message: 'Post deleted successfully' });
 }
 
-export { list, getById, create, update, remove };
-export default { list, getById, create, update, remove };
+// Serve a moment photo stored inline as a data URL. Cached immutably so the
+// browser downloads it once instead of re-parsing base64 on every request.
+async function getPhoto(c: Context) {
+  const id = c.req.param('id');
+  const index = parseInt(c.req.param('index') || '0', 10);
+  const result = await postsService.getPhotoBytes(id, index);
+  if (!result) {
+    return c.json({ error: { code: 'NOT_FOUND', message: 'Photo not found' } }, 404);
+  }
+  c.header('Content-Type', result.mime);
+  c.header('Cache-Control', 'public, max-age=31536000, immutable');
+  return c.body(new Uint8Array(result.buffer));
+}
+
+export { list, getById, create, update, remove, postToFeed, getPhoto };
+export default { list, getById, create, update, remove, postToFeed, getPhoto };

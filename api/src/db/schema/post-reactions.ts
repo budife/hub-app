@@ -16,6 +16,7 @@ export const postReactions = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex('post_reactions_post_user_emoji_idx').on(table.postId, table.userId, table.emoji),
+    // One reaction per user per post (not per emoji)
+    uniqueIndex('post_reactions_post_user_idx').on(table.postId, table.userId),
   ]
 );

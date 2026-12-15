@@ -15,7 +15,6 @@
   let error = $state('');
 
   const MAX_CHARS = 500;
-  const MAX_PHOTOS = 5;
   const MAX_DIM = 1600;
   const JPEG_QUALITY = 0.82;
 
@@ -55,7 +54,7 @@
     const input = event.target as HTMLInputElement;
     if (!input.files) return;
 
-    const files = Array.from(input.files).slice(0, MAX_PHOTOS - photos.length);
+    const files = Array.from(input.files);
     for (const file of files) {
       // Validate: image MIME + max 25MB raw (compressed before upload)
       if (!file.type.startsWith('image/')) {
@@ -115,8 +114,9 @@
   <textarea
     bind:value={content}
     maxlength={MAX_CHARS}
-    placeholder="What's happening?"
+    placeholder="Ceritakan momen hari ini..."
     rows={3}
+    style="resize: none;"
   ></textarea>
 
   <div class="char-count">{content.length}/{MAX_CHARS}</div>
@@ -134,8 +134,10 @@
 
   <div class="controls">
     <label class="file-btn">
-      📷 <input type="file" accept="image/*" multiple onchange={onFilesSelected} hidden />
-      {photos.length > 0 ? `+${photos.length}` : ''}
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
+      <span>Foto</span>
+      <input type="file" accept="image/*" multiple onchange={onFilesSelected} hidden />
+      {#if photos.length > 0}<span class="count">+{photos.length}</span>{/if}
     </label>
 
     <input
@@ -180,7 +182,7 @@
   textarea {
     width: 100%;
     border: none;
-    resize: vertical;
+    resize: none;
     font-size: 15px;
     line-height: 1.6;
     font-family: inherit;
@@ -263,6 +265,9 @@
   }
 
   .file-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     background: transparent;
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -279,6 +284,11 @@
     background: var(--bg);
     border-color: var(--border-strong);
     color: var(--text);
+  }
+
+  .file-btn .count {
+    font-weight: 700;
+    color: var(--accent);
   }
 
   .place-input {
@@ -340,9 +350,11 @@
   }
 
   .submit-btn:disabled {
-    background: var(--border-strong);
+    background: #e2e8f0;
+    color: #64748b;
     cursor: not-allowed;
-    opacity: 0.6;
+    opacity: 1;
+    box-shadow: inset 0 0 0 1px #cbd5e1;
   }
 
   .error {

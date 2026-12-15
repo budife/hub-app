@@ -1,4 +1,4 @@
-import { eq, and, or, desc, count, isNull } from 'drizzle-orm';
+import { eq, and, or, desc, asc, count, isNull, isNotNull, gte } from 'drizzle-orm';
 import { db } from '../db/drizzle';
 import { moments } from '../db/schema/moments';
 import { validateUserColor } from './user-colors.repository';
@@ -38,10 +38,34 @@ export async function findAllForMember({ date, limit = 50, offset = 0 }: { date?
   if (date) conditions.push(eq(moments.dateKey, date));
 
   const rows = await db.select().from(moments).where(and(...conditions)).orderBy(desc(moments.dateKey), desc(moments.createdAt)).limit(limit).offset(offset);
-  
   const [{ total }] = await db.select({ total: count() }).from(moments).where(and(...conditions));
 
   return { rows, count: Number(total) };
+}
+
+export async function findUpcomingForMember(limit = 5) {
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = await db
+    .select()
+    .from(moments)
+    .where(and(isNull(moments.deletedAt), or(eq(moments.visibility, 'public'), eq(moments.visibility, 'members')), isNotNull(moments.dateKey), gte(moments.dateKey, today)))
+    .orderBy(asc(moments.dateKey), asc(moments.createdAt))
+    .limit(limit);
+  return rows;
+}
+
+export async function findByTrackFromPost(trackFromPost: string) {
+  const rows = await db.select().from(moments).where(eq(moments.trackFromPost, trackFromPost));
+  return rows[0] as any || null;
+}
+
+export async function softDeleteByTrackFromPost(trackFromPost: string, userId: string) {
+  const result = await db
+    .update(moments)
+    .set({ deletedAt: new Date(), deletedBy: userId })
+    .where(and(eq(moments.trackFromPost, trackFromPost), isNull(moments.deletedAt)))
+    .returning();
+  return result[0] as any || null;
 }
 
 export async function findVisibleById(id: string, isAuthenticated: boolean) {
@@ -75,7 +99,7 @@ export async function findById(id: string) {
 
 export async function create(
   userId: string,
-  { dateKey, title, content, lovedBy, visibility, rating, review, color, location, photos, startTime, endTime, allDay }: { dateKey: string; title: string; content: string; lovedBy?: string | null; visibility?: string; rating?: number | null; review?: string | null; color?: string; location?: string | null; photos?: string[]; startTime?: string | null; endTime?: string | null; allDay?: boolean }
+  { dateKey, title, content, lovedBy, visibility, rating, review, color, location, photos, startTime, endTime, allDay, isPlan, planStatus, tags, checklist, trackFromPost }: { dateKey?: string | null; title: string; content: string; lovedBy?: string | null; visibility?: string; rating?: number | null; review?: string | null; color?: string; location?: string | null; photos?: string[]; startTime?: string | null; endTime?: string | null; allDay?: boolean; isPlan?: boolean; planStatus?: string; tags?: string | null; checklist?: any[]; trackFromPost?: string | null }
 ) {
   assertValidVisibility(visibility);
 
@@ -90,7 +114,7 @@ export async function create(
     .insert(moments)
     .values({
       userId,
-      dateKey,
+      dateKey: dateKey || null,
       title,
       content,
       lovedBy: lovedBy || null,
@@ -98,11 +122,16 @@ export async function create(
       rating: rating ?? null,
       review: review ?? null,
       color: color || null,
+      isPlan: isPlan ?? false,
+      planStatus: planStatus || (dateKey ? 'scheduled' : 'idea'),
+      tags: tags || null,
+      checklist: checklist || [],
       location: location || null,
       photos: photos || [],
       startTime: startTime || null,
       endTime: endTime || null,
       allDay: allDay ?? true,
+      trackFromPost: trackFromPost || null,
     })
     .returning();
   return result[0] as any;
@@ -113,7 +142,7 @@ export async function create(
 export async function update(
   id: string,
   userId: string,
-  { title, content, lovedBy, pinned, visibility, rating, review, color, location, photos, startTime, endTime, allDay }: { title?: string; content?: string; lovedBy?: string | null; pinned?: boolean; visibility?: string; rating?: number | null; review?: string | null; color?: string; location?: string | null; photos?: string[]; startTime?: string | null; endTime?: string | null; allDay?: boolean }
+  { title, content, lovedBy, pinned, visibility, rating, review, color, location, photos, startTime, endTime, allDay, dateKey, isPlan, planStatus, tags, checklist, completedAt, trackFromPost }: { title?: string; content?: string; lovedBy?: string | null; pinned?: boolean; visibility?: string; rating?: number | null; review?: string | null; color?: string; location?: string | null; photos?: string[]; startTime?: string | null; endTime?: string | null; allDay?: boolean; dateKey?: string | null; isPlan?: boolean; planStatus?: string; tags?: string | null; checklist?: any[]; completedAt?: Date | null; trackFromPost?: string | null }
 ) {
   assertValidVisibility(visibility);
 
@@ -140,6 +169,13 @@ export async function update(
   if (startTime !== undefined) updates.startTime = startTime;
   if (endTime !== undefined) updates.endTime = endTime;
   if (allDay !== undefined) updates.allDay = allDay;
+  if (dateKey !== undefined) updates.dateKey = dateKey;
+  if (isPlan !== undefined) updates.isPlan = isPlan;
+  if (planStatus !== undefined) updates.planStatus = planStatus;
+  if (tags !== undefined) updates.tags = tags;
+  if (checklist !== undefined) updates.checklist = checklist;
+  if (completedAt !== undefined) updates.completedAt = completedAt;
+  if (trackFromPost !== undefined) updates.trackFromPost = trackFromPost;
 
   if (Object.keys(updates).length === 0) {
     return findById(id);
@@ -162,7 +198,7 @@ export async function update(
 export async function updateAny(
   id: string,
   editorUserId: string,
-  { title, content, lovedBy, pinned, visibility, rating, review, color, location, photos, startTime, endTime, allDay }: { title?: string; content?: string; lovedBy?: string | null; pinned?: boolean; visibility?: string; rating?: number | null; review?: string | null; color?: string; location?: string | null; photos?: string[]; startTime?: string | null; endTime?: string | null; allDay?: boolean }
+  { title, content, lovedBy, pinned, visibility, rating, review, color, location, photos, startTime, endTime, allDay, dateKey, isPlan, planStatus, tags, checklist, completedAt, trackFromPost }: { title?: string; content?: string; lovedBy?: string | null; pinned?: boolean; visibility?: string; rating?: number | null; review?: string | null; color?: string; location?: string | null; photos?: string[]; startTime?: string | null; endTime?: string | null; allDay?: boolean; dateKey?: string | null; isPlan?: boolean; planStatus?: string; tags?: string | null; checklist?: any[]; completedAt?: Date | null; trackFromPost?: string | null }
 ) {
   assertValidVisibility(visibility);
 
@@ -186,6 +222,13 @@ export async function updateAny(
   if (startTime !== undefined) updates.startTime = startTime;
   if (endTime !== undefined) updates.endTime = endTime;
   if (allDay !== undefined) updates.allDay = allDay;
+  if (dateKey !== undefined) updates.dateKey = dateKey;
+  if (isPlan !== undefined) updates.isPlan = isPlan;
+  if (planStatus !== undefined) updates.planStatus = planStatus;
+  if (tags !== undefined) updates.tags = tags;
+  if (checklist !== undefined) updates.checklist = checklist;
+  if (completedAt !== undefined) updates.completedAt = completedAt;
+  if (trackFromPost !== undefined) updates.trackFromPost = trackFromPost;
 
   if (Object.keys(updates).length === 0) {
     return findById(id);
@@ -214,4 +257,4 @@ export async function softDelete(id: string, userId: string) {
   return result[0] as any || null;
 }
 
-export default { findAllPublic, findPublicById, findAllForMember, findVisibleById, findAllByUser, findById, create, update, updateAny, softDelete };
+export default { findAllPublic, findPublicById, findAllForMember, findUpcomingForMember, findByTrackFromPost, softDeleteByTrackFromPost, findVisibleById, findAllByUser, findById, create, update, updateAny, softDelete };

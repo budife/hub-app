@@ -1,6 +1,7 @@
 import usersRepo from '../repositories/users.repository';
 import notificationsRepo from '../repositories/notifications.repository';
 import { sendTo, sendAll } from '../realtime/hub';
+import { avatarRef } from '../utils/media';
 
 const MAX_NOTIFIERS_PER_POST = 200;
 
@@ -24,20 +25,21 @@ async function actorPayload(actorId: string) {
     id: user.id,
     username: user.username,
     displayName: user.display_name,
-    avatarUrl: user.avatar_url ?? null,
+    avatarUrl: avatarRef(user.id, user.avatar_url ?? null),
   };
 }
 
 async function push(
   userId: string,
   actorId: string,
-  type: 'post' | 'reply' | 'mention' | 'like',
+  type: string,
   postId?: string | null,
-  replyId?: string | null
+  replyId?: string | null,
+  partnerUserId?: string | null
 ) {
   if (userId === actorId) return;
   try {
-    const id = await notificationsRepo.create({ userId, actorId, type, postId, replyId });
+    const id = await notificationsRepo.create({ userId, actorId, type, postId, replyId, partnerUserId });
     if (!id) return;
     const actor = await actorPayload(actorId);
     sendTo(userId, 'notification', {
@@ -45,6 +47,7 @@ async function push(
       type,
       postId: postId ?? null,
       replyId: replyId ?? null,
+      partnerUserId: partnerUserId ?? null,
       read: false,
       createdAt: new Date().toISOString(),
       actor,
@@ -90,4 +93,23 @@ export async function notifyLike(actorId: string, post: { id: string; userId: st
   await push(post.userId, actorId, 'like', post.id);
 }
 
-export default { extractMentions, notifyPostCreated, notifyReply, notifyLike };
+export default { extractMentions, notifyPostCreated, notifyReply, notifyLike, notifyRelationshipRequest, notifyRelationshipAccepted, notifyRelationshipRejected, notifyRelationshipCancelled, notifyRelationshipEnded };
+export async function notifyRelationshipRequest(toUserId: string, actorId: string) {
+  await push(toUserId, actorId, 'relationship_request', null, null, actorId);
+}
+
+export async function notifyRelationshipAccepted(toUserId: string, actorId: string) {
+  await push(toUserId, actorId, 'relationship_accepted', null, null, actorId);
+}
+
+export async function notifyRelationshipRejected(toUserId: string, actorId: string) {
+  await push(toUserId, actorId, 'relationship_rejected', null, null, actorId);
+}
+
+export async function notifyRelationshipCancelled(toUserId: string, actorId: string) {
+  await push(toUserId, actorId, 'relationship_cancelled', null, null, actorId);
+}
+
+export async function notifyRelationshipEnded(toUserId: string, actorId: string) {
+  await push(toUserId, actorId, 'relationship_ended', null, null, actorId);
+}

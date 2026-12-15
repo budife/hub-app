@@ -3,21 +3,21 @@
    =================================== */
 
 :root {
-  --accent: #c9184a;
-  --secondary-color: #e8a0b4;
-  --text: #3d3238;
-  --text-light: #8a6f78;
-  --bg-white: #fffbff;
-  --bg-light: #f7f2f5;
-  --border: rgba(201, 160, 174, 0.28);
-  --border-strong: rgba(201, 24, 74, 0.35);
-  --surface: rgba(255, 245, 247, 0.65);
-  --surface-solid: #fffbff;
-  --text-muted: #8a6f78;
+  --accent: #2563eb;
+  --secondary-color: #93c5fd;
+  --text: #0f172a;
+  --text-light: #64748b;
+  --bg-white: #ffffff;
+  --bg-light: #f8fafc;
+  --border: rgba(37, 99, 235, 0.16);
+  --border-strong: rgba(37, 99, 235, 0.28);
+  --surface: rgba(255, 255, 255, 0.8);
+  --surface-solid: #ffffff;
+  --text-muted: #64748b;
   --frost: 16px;
-  --shadow-sm: 0 2px 8px rgba(201, 24, 74, 0.06);
-  --shadow-md: 0 4px 16px rgba(201, 24, 74, 0.1);
-  --shadow-lg: 0 8px 24px rgba(201, 24, 74, 0.12);
+  --shadow-sm: 0 2px 8px rgba(37, 99, 235, 0.05);
+  --shadow-md: 0 4px 16px rgba(37, 99, 235, 0.08);
+  --shadow-lg: 0 8px 24px rgba(37, 99, 235, 0.1);
   --transition: all 0.2s ease;
   --border-radius: 8px;
   --border-radius-lg: 18px;
@@ -78,7 +78,7 @@ body {
 }
 
 .btn-primary:hover {
-  background: #b01440;
+  background: #1d4ed8;
 }
 
 .btn-primary i {
@@ -99,11 +99,11 @@ body {
 
 .view-btn:hover {
   color: var(--accent);
-  background: rgba(201, 160, 174, 0.10);
+  background: rgba(var(--accent-rgb), 0.10);
 }
 
 .view-btn.active {
-  background: rgba(201, 160, 174, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
   border-color: var(--border-strong);
   color: var(--accent);
   font-weight: 600;
@@ -124,7 +124,7 @@ body {
 }
 
 .toolbar-btn:hover {
-  background: rgba(201, 160, 174, 0.10);
+  background: rgba(var(--accent-rgb), 0.10);
   color: var(--accent);
 }
 
@@ -228,27 +228,28 @@ body {
   font-size: 11px;
   border-radius: 50%;
   cursor: pointer;
-  color: #323130;
+  color: #334155;
 }
 
 .mini-date.other-month {
-  color: #a19f9d;
+  color: #94a3b8;
 }
 
 .mini-date.today {
-  background: var(--accent);
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px #93c5fd;
+}
+
+.mini-date.selected {
+  background: #2563eb;
   color: #fff;
   font-weight: 600;
 }
 
-.mini-date.selected {
-  background: #deecf9;
-  color: var(--accent);
-  font-weight: 600;
-}
-
 .mini-date:hover:not(.today):not(.selected) {
-  background: #f3f2f1;
+  background: #f8fafc;
 }
 
 /* Add Calendar Button */
@@ -438,13 +439,13 @@ body {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   flex: 1;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  border-right: 1px solid #f1f5f9;
+  border-bottom: 1px solid #f1f5f9;
 }
 
 .calendar-day {
-  border-left: 1px solid var(--border);
-  border-top: 1px solid var(--border);
+  border-left: 1px solid #f1f5f9;
+  border-top: 1px solid #f1f5f9;
   padding: 4px;
   min-height: 80px;
   cursor: pointer;
@@ -455,17 +456,17 @@ body {
 }
 
 .calendar-day:hover {
-  background: #f3f2f1;
+  background: #f8fafc;
 }
 
 .calendar-day.other-month {
   background: var(--bg);
-  color: #a19f9d;
+  color: #94a3b8;
 }
 
 .day-number {
   font-size: 12px;
-  color: #323130;
+  color: #334155;
   font-weight: 500;
   padding: 4px 6px;
   display: inline-block;
@@ -473,11 +474,15 @@ body {
 }
 
 .calendar-day.other-month .day-number {
-  color: #a19f9d;
+  color: #94a3b8;
+}
+
+.calendar-day.today {
+  background: #eff6ff;
 }
 
 .calendar-day.today .day-number {
-  background: var(--accent);
+  background: #2563eb;
   color: #fff;
   border-radius: 50%;
   width: 24px;
@@ -489,7 +494,8 @@ body {
 }
 
 .calendar-day.selected {
-  background: #deecf9;
+  background: #eff6ff;
+  box-shadow: inset 0 0 0 2px #93c5fd;
 }
 
 .day-events {
@@ -501,8 +507,8 @@ body {
 }
 
 .event-item {
-  background: rgba(201, 160, 174, 0.18);
-  border-left: 3px solid var(--accent);
+  background: #eff6ff;
+  border-left: 3px solid #2563eb;
   padding: 3px 8px;
   font-size: 11px;
   color: var(--text);
@@ -518,21 +524,21 @@ body {
 }
 
 .event-item:hover {
-  background: rgba(201, 160, 174, 0.32);
+  background: #dbeafe;
   transform: translateY(-1px);
 }
 
 .event-item.allday {
-  background: rgba(201, 24, 74, 0.12);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-left: 3px solid #2563eb;
   font-weight: 500;
 }
 
 .event-item.timed {
-  background: rgba(201, 160, 174, 0.22);
-  border: 1px solid rgba(201, 160, 174, 0.25);
-  border-left: 3px solid var(--accent);
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-left: 3px solid #2563eb;
 }
 
 .event-item.mini {
@@ -591,15 +597,15 @@ body {
 }
 
 .week-day-header:hover {
-  background: rgba(201, 160, 174, 0.10);
+  background: rgba(var(--accent-rgb), 0.10);
 }
 
 .week-day-header.active {
-  background: rgba(201, 160, 174, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
 }
 
 .week-day-header.today {
-  background: rgba(201, 160, 174, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
 }
 
 .week-day-name {
@@ -649,17 +655,17 @@ body {
 }
 
 .hour-cell:hover {
-  background: rgba(201, 160, 174, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
 }
 
 .hour-cell.active {
-  background: rgba(201, 160, 174, 0.22);
-  box-shadow: inset 0 0 0 1px rgba(201, 160, 174, 0.25);
+  background: rgba(var(--accent-rgb), 0.22);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.25);
 }
 
 .hour-cell:active {
-  background: rgba(201, 160, 174, 0.28);
-  box-shadow: inset 0 0 0 1px rgba(201, 160, 174, 0.35);
+  background: rgba(var(--accent-rgb), 0.28);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35);
 }
 
 .time-slot {
@@ -700,7 +706,7 @@ body {
 }
 
 .week-allday-cell:hover {
-  background: rgba(201, 160, 174, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
 }
 
 .week-day-header.clickable {
@@ -709,7 +715,7 @@ body {
 }
 
 .week-day-header.clickable:hover {
-  background: rgba(201, 160, 174, 0.15);
+  background: rgba(var(--accent-rgb), 0.15);
 }
 
 /* ===================================
@@ -772,7 +778,7 @@ body {
 }
 
 .allday-cell:hover {
-  background: rgba(201, 160, 174, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
 }
 
 .allday-placeholder {
@@ -830,7 +836,7 @@ body {
   background: var(--surface-solid);
   border: 1px solid var(--border);
   border-radius: 18px;
-  box-shadow: 0 16px 40px rgba(201, 24, 74, 0.12);
+  box-shadow: 0 16px 40px rgba(var(--accent-rgb), 0.12);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   width: 90%;
@@ -872,7 +878,7 @@ body {
 }
 
 .modal-close:hover {
-  background: rgba(201, 160, 174, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
   color: var(--accent);
 }
 
@@ -910,7 +916,7 @@ body {
 .form-control:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(201, 24, 74, 0.12);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.12);
 }
 
 .form-row {
@@ -955,7 +961,7 @@ body {
 }
 
 .btn-secondary:hover {
-  background: rgba(201, 160, 174, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
   color: var(--accent);
   border-color: var(--accent);
 }
@@ -963,7 +969,7 @@ body {
 .btn-danger {
   background: transparent;
   color: var(--accent);
-  border: 1px solid rgba(201, 24, 74, 0.45);
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
   border-radius: 999px;
   padding: 7px 18px;
   font-size: 13px;

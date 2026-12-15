@@ -2,6 +2,8 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { auth } from '../../lib/api';
+  import AuthShell from '../../lib/components/AuthShell.svelte';
+  import Brand from '../../lib/components/Brand.svelte';
 
   let password = $state('');
   let confirmPassword = $state('');
@@ -48,130 +50,197 @@
   <title>Reset Password - Hub App</title>
 </svelte:head>
 
-<div class="auth-card glass-card">
-  <form onsubmit={submit}>
-    <h1>Reset Password</h1>
-    {#if error}<p class="error">{error}</p>{/if}
-    {#if success}<p class="success">{success}</p>{/if}
-    {#if !token}<p class="error">Token tidak valid atau sudah kadaluarsa</p>{/if}
-    <input 
-      bind:value={password} 
-      type="password" 
-      placeholder="Password Baru" 
-      required 
-      autocomplete="new-password"
-      disabled={!token || loading}
-    />
-    <input 
-      bind:value={confirmPassword} 
-      type="password" 
-      placeholder="Konfirmasi Password" 
-      required 
-      autocomplete="new-password"
-      disabled={!token || loading}
-    />
-    <button type="submit" disabled={!token || loading}>{loading ? 'Memproses...' : 'Reset Password'}</button>
-    <div class="auth-footer">
-      <span>Sudah bisa login?</span>
-      <a href="/login">Ke login</a>
+<AuthShell hideMobileBrand>
+      <Brand variant="lg" />
+  <div class="mode-copy">
+    <h2 class="auth-title">Reset Password</h2>
+    <p class="auth-sub">Masukkan password baru Anda.</p>
+  </div>
+
+  {#if !token}
+    <div class="feedback error" role="alert">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"
+        />
+      </svg>
+      <span>Token tidak valid atau sudah kadaluarsa</span>
     </div>
+  {:else if error}
+    <div class="feedback error" role="alert">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"
+        />
+      </svg>
+      <span>{error}</span>
+    </div>
+  {:else if success}
+    <div class="feedback success" role="status">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+        />
+      </svg>
+      <span>{success}</span>
+    </div>
+  {/if}
+
+  <form class="auth-form" onsubmit={submit}>
+    <div class="field">
+      <input
+        bind:value={password}
+        type="password"
+        placeholder="Password Baru"
+        required
+        autocomplete="new-password"
+        disabled={!token || loading}
+      />
+    </div>
+    <div class="field">
+      <input
+        bind:value={confirmPassword}
+        type="password"
+        placeholder="Konfirmasi Password"
+        required
+        autocomplete="new-password"
+        disabled={!token || loading}
+      />
+    </div>
+    <button class="btn-primary" type="submit" disabled={!token || loading}>
+      {loading ? 'Memproses...' : 'Reset Password'}
+    </button>
+    <p class="auth-footer">Sudah bisa login? <a href="/login">Ke login</a></p>
   </form>
-</div>
+</AuthShell>
 
 <style>
-  .auth-card {
-    max-width: 380px;
-    margin: 3.5rem auto;
-    padding: 2.2rem 2rem;
+  .mode-copy {
+    text-align: left;
   }
-  form {
+
+  .auth-title {
+    color: var(--accent);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+
+  .auth-sub {
+    margin-top: 6px;
+    color: var(--text-muted);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .feedback {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 16px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+
+  .feedback svg {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    margin-top: 1px;
+  }
+
+  .feedback.success {
+    border: 1px solid #bbf7d0;
+    background: #f0fdf4;
+    color: #15803d;
+  }
+
+  .feedback.error {
+    border: 1px solid #fecaca;
+    background: #fef2f2;
+    color: #b91c1c;
+  }
+
+  .auth-form {
     display: flex;
     flex-direction: column;
-    gap: 0.85rem;
+    gap: 14px;
+    margin-top: 24px;
   }
-  h1 {
-    color: var(--accent);
-    font-weight: 800;
-    font-size: 1.6rem;
-    letter-spacing: -0.5px;
-    text-align: center;
-    margin: 0 0 0.5rem;
-  }
-  .error {
-    color: var(--accent);
-    font-weight: 600;
-    font-size: 0.85rem;
-    margin: 0;
-    padding: 0.6rem 0.8rem;
+
+  .field input {
+    width: 100%;
+    padding: 12px 16px;
+    border: none;
+    border-radius: 12px;
     background: var(--accent-bg);
-    border-radius: 8px;
-    border: 1px solid var(--border-strong);
-    text-align: center;
-  }
-  .success {
-    color: #22c55e;
-    font-weight: 600;
-    font-size: 0.85rem;
-    margin: 0;
-    padding: 0.6rem 0.8rem;
-    background: rgba(34, 197, 94, 0.1);
-    border-radius: 8px;
-    border: 1px solid rgba(34, 197, 94, 0.3);
-    text-align: center;
-  }
-  input {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px 14px;
-    background: var(--surface-solid);
     color: var(--text);
     font: inherit;
-    font-size: 0.95rem;
-    transition: border-color 0.15s, box-shadow 0.15s;
+    font-size: 14px;
+    transition: background 0.15s ease, box-shadow 0.15s ease;
   }
-  input:focus {
+
+  .field input::placeholder {
+    color: var(--text-dim);
+  }
+
+  .field input:focus {
     outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-glow);
+    background: #ffffff;
+    box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.22);
   }
-  input:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+
+  .field input:disabled {
+    opacity: 0.6;
   }
-  button[type="submit"] {
-    background: var(--accent);
-    color: #fff;
-    border: 1px solid var(--accent);
+
+  .btn-primary {
+    width: 100%;
+    padding: 12px;
+    border: none;
     border-radius: 999px;
-    padding: 0.65rem 1.4rem;
-    font-size: 0.95rem;
+    background: var(--accent);
+    color: #ffffff;
+    font: inherit;
+    font-size: 14px;
     font-weight: 600;
     cursor: pointer;
-    margin-top: 0.5rem;
-    transition: background 0.15s, transform 0.1s;
+    box-shadow: 0 1px 2px rgba(var(--accent-rgb), 0.3);
+    transition: background 0.15s ease, transform 0.1s ease;
   }
-  button[type="submit"]:hover:not(:disabled) {
-    background: #b01440;
-    transform: translateY(-1px);
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
   }
-  button[type="submit"]:disabled {
-    opacity: 0.6;
+
+  .btn-primary:disabled {
+    opacity: 0.65;
     cursor: not-allowed;
   }
+
   .auth-footer {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
-    margin-top: 0.6rem;
-    font-size: 0.85rem;
+    margin-top: 4px;
+    text-align: center;
+    font-size: 12px;
     color: var(--text-muted);
   }
+
   .auth-footer a {
+    font-weight: 600;
     color: var(--accent);
     text-decoration: none;
-    font-weight: 600;
   }
+
   .auth-footer a:hover {
     text-decoration: underline;
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Brand from '#lib/components/Brand.svelte';
   import favicon from '#lib/assets/favicon.svg';
   import { getCurrentSeason, applySeason } from '#lib/theme';
   import type { LayoutProps } from './$types';
@@ -25,6 +26,7 @@ import { goto } from '$app/navigation';
   let profileOpen = $state(false);
   let loginOpen = $state(false);
   let notifOpen = $state(false);
+  let notifExpanded = $state(false);
   let rtReady = $state(false);
 
   let linksEl = $state<HTMLDivElement | null>(null);
@@ -48,7 +50,7 @@ import { goto } from '$app/navigation';
 
   let isFullBleed = $derived(data.isFullBleed);
   let isMiniProject = $derived(page.url.pathname.startsWith('/mini-projects/') && page.url.pathname !== '/mini-projects');
-  let showNav = $derived(!(data as any).isLanding && Boolean(user));
+  let showNav = $derived(Boolean(user) && !(data as any).isAuthPage);
 
   onMount(() => {
     // Apply seasonal theme
@@ -105,6 +107,13 @@ import { goto } from '$app/navigation';
     { href: '/scrap-book', label: 'Scrap Book Digital', icon: 'M6 4h12v17l-6-3.5L6 21z' },
   ];
 
+  function isActive(link: { href: string }): boolean {
+    if (link.href === '/') {
+      return page.url.pathname === '/' || page.url.pathname === '/feed';
+    }
+    return page.url.pathname === link.href;
+  }
+
   async function logout() {
     try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
@@ -115,6 +124,17 @@ import { goto } from '$app/navigation';
       notifOpen = false;
       goto('/login');
     }
+  }
+
+
+  const NOTIF_LIMIT = 10;
+  const visibleNotifs = $derived(notifExpanded ? notifState.items : notifState.items.slice(0, NOTIF_LIMIT));
+  const notifHiddenMore = $derived(notifState.items.length > NOTIF_LIMIT);
+
+  function notifTarget(n: any): string {
+    if (n.postId) return `/post/${n.postId}`;
+    if (n.type === 'mention' && n.postId) return `/post/${n.postId}`;
+    return '/feed';
   }
 
   function toggleProfile() {
@@ -135,6 +155,21 @@ import { goto } from '$app/navigation';
       notifOpen = false;
     }
   }
+async function respondRelationship(n: any, action: 'accept' | 'reject') {
+  try {
+    const actor = n.actor?.username || '';
+    const res = await fetch(`/api/users/${actor}/relationship/${action}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: actor }),
+    });
+    if (!res.ok) return;
+    await loadNotifications();
+    await markAllRead();
+  } catch { /* ignore */ }
+}
+
 </script>
 
 <svelte:head>
@@ -147,14 +182,14 @@ import { goto } from '$app/navigation';
   {#if showNav}
   <nav class="navbar">
     <div class="nav-brand">
-      <a class="brand" href="/">Hub App</a>
+      <a class="nav-brand-link" href="/"><Brand variant="sm" /></a>
     </div>
 
     <div class="links">
       {#each links as l}
-        <a href={l.href} class:active={page.url.pathname === l.href}>
+        <a href={l.href} class:active={isActive(l)} aria-label={l.label} title={l.label}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={l.icon} /></svg>
-          <span>{l.label}</span>
+          <span class="link-label">{l.label}</span>
         </a>
       {/each}
     </div>
@@ -180,21 +215,43 @@ import { goto } from '$app/navigation';
               {#if notifState.items.length === 0}
                 <p class="notif-empty">Belum ada notifikasi</p>
               {:else}
-                {#each notifState.items as n (n.id)}
-                  <button
-                    class="notif-item"
-                    class:unread={!n.read}
-                    type="button"
-                    onclick={() => {
-                      notifOpen = false;
-                      markAllRead();
-                      goto('/feed');
-                    }}
-                  >
-                    <span class="notif-text">{notifText(n)}</span>
-                    <span class="notif-time">{notifTimeAgo(n.createdAt)}</span>
-                  </button>
+                {#each visibleNotifs as n (n.id)}
+                  {#if n.type === 'relationship_request' && n.actor}
+                    <div class="notif-item notif-rel" class:unread={!n.read}>
+                      <span class="notif-text">{notifText(n)}</span>
+                      <span class="notif-time">{notifTimeAgo(n.createdAt)}</span>
+                      <span class="notif-rel-actions">
+                        <button class="rel-btn rel-btn-accept" type="button" onclick={() => respondRelationship(n, 'accept')}>Terima</button>
+                        <button class="rel-btn rel-btn-reject" type="button" onclick={() => respondRelationship(n, 'reject')}>Tolak</button>
+                      </span>
+                    </div>
+                  {:else}
+                    <button
+                      class="notif-item"
+                      class:unread={!n.read}
+                      type="button"
+                      onclick={() => {
+                        notifOpen = false;
+                        notifExpanded = false;
+                        markAllRead();
+                        goto(notifTarget(n));
+                      }}
+                    >
+                      <span class="notif-text">{notifText(n)}</span>
+                      <span class="notif-time">{notifTimeAgo(n.createdAt)}</span>
+                    </button>
+                  {/if}
                 {/each}
+                {#if notifHiddenMore}
+                  <button
+                    class="notif-more"
+                    type="button"
+                    onclick={() => (notifExpanded = !notifExpanded)}
+                    aria-expanded={notifExpanded}
+                  >
+                    {notifExpanded ? 'Tutup' : `Lihat semua (${notifState.items.length})`}
+                  </button>
+                {/if}
               {/if}
             </div>
           {/if}
@@ -301,19 +358,17 @@ import { goto } from '$app/navigation';
     gap: 1.5rem;
   }
 
+  .nav-brand-link {
+    display: inline-flex;
+    text-decoration: none;
+    color: inherit;
+  }
+
   .nav-brand {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     flex-shrink: 0;
-  }
-
-  .brand {
-    font-size: 1.05rem;
-    font-weight: 700;
-    color: #111827;
-    text-decoration: none;
-    letter-spacing: -0.01em;
   }
 
   .links {
@@ -800,6 +855,31 @@ import { goto } from '$app/navigation';
     white-space: nowrap;
   }
 
+  .notif-more {
+    display: block;
+    width: 100%;
+    text-align: center;
+    background: #f8fafc;
+    border: none;
+    border-top: 1px solid #f1f2f4;
+    padding: 0.6rem 0.8rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--accent);
+    cursor: pointer;
+  }
+
+  .notif-more:hover {
+    background: #f0f7ff;
+  }
+
+  .notif-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
   .toast {
     position: fixed;
     left: 50%;
@@ -824,7 +904,110 @@ import { goto } from '$app/navigation';
     color: #93c5fd;
   }
 
-  @media (max-width: 768px) {
-    main.full-screen { height: calc(100dvh - 49px); }
+  /* ===== Mobile navbar (below md / < 768px): single row, icon-only ===== */
+  @media (max-width: 767px) {
+    .navbar {
+      height: 56px;
+      padding: 0 10px;
+      gap: 4px;
+    }
+
+    /* Left: logo mark only, brand text hidden */
+    .nav-brand :global(.brand-text) {
+      display: none;
+    }
+    .nav-brand :global(.brand-mark) {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      font-size: 14px;
+      box-shadow: none;
+    }
+
+    /* Center: 7 icon-only buttons on one row */
+    .links {
+      flex-wrap: nowrap;
+      gap: 2px;
+    }
+    .links a {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      gap: 0;
+      justify-content: center;
+      border-radius: 8px;
+      color: #64748b;
+    }
+    .links a .link-label {
+      display: none;
+    }
+    .links a:hover {
+      background: #f1f5f9;
+      color: #2563eb;
+    }
+    .links a.active {
+      background: #eff6ff;
+      color: #2563eb;
+      font-weight: 500;
+    }
+
+    /* Right: notification + profile, compact */
+    .nav-actions {
+      gap: 6px;
+    }
+    .bell-btn,
+    .profile-trigger {
+      width: 32px;
+      height: 32px;
+    }
+    .bell-btn svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    main.full-screen { height: calc(100dvh - 56px); }
+
+    /* tighter gutters on phones; profile pages are full-bleed and use 16px */
+    main.content-container {
+      padding: 1.25rem 1rem;
+    }
   }
+
+  /* sm (>= 640px) still below md: a touch more room between icons */
+  @media (min-width: 640px) and (max-width: 767px) {
+    .links { gap: 4px; }
+  }
+
+  /* Very narrow: keep the single row intact down to 320px */
+  @media (max-width: 359px) {
+    .navbar { gap: 2px; padding: 0 6px; }
+    .nav-brand :global(.brand-mark) { width: 28px; height: 28px; }
+    .links a { width: 28px; height: 28px; }
+    .bell-btn,
+    .profile-trigger { width: 28px; height: 28px; }
+    .nav-actions { gap: 4px; }
+  }
+
+  .notif-rel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: stretch;
+    cursor: default;
+  }
+  .notif-rel-actions {
+    display: flex;
+    gap: 6px;
+  }
+  .rel-btn {
+    border: none;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .rel-btn-accept { background: var(--accent, #2563eb); color: #fff; }
+  .rel-btn-reject { background: var(--bg, #f3f4f6); color: var(--text-muted); border: 1px solid var(--border); }
+
 </style>

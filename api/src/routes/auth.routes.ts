@@ -15,7 +15,7 @@ app.post('/logout', authController.logout);
 app.post('/change-password', authenticate, authController.changePassword);
 app.post('/forgot-password', authRateLimit, authController.forgotPassword);
 app.post('/reset-password', authRateLimit, authController.resetPassword);
-app.get('/me', authenticate, authController.me);
+app.get('/me', authController.me);
 app.patch('/me', authenticate, authController.updateProfile);
 
 export default app;

@@ -7,7 +7,9 @@ const app = new Hono();
 
 app.get('/', optionalAuthenticate, postsController.list);
 app.get('/:id', optionalAuthenticate, postsController.getById);
+app.get('/:id/photos/:index', postsController.getPhoto);
 app.post('/', authenticate, postsController.create);
+app.post('/:id/to-feed', authenticate, postsController.postToFeed);
 app.patch('/:id', authenticate, postsController.update);
 app.delete('/:id', authenticate, postsController.remove);
 

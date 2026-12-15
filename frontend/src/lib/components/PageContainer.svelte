@@ -41,10 +41,12 @@
   }
 
   .page-title {
-    font-size: 28px;
+    font-size: 26px;
     font-weight: 700;
-    margin-bottom: 24px;
-    color: #1f2937;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    margin-bottom: 20px;
+    color: var(--accent);
     text-align: left;
   }
 

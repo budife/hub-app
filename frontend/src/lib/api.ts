@@ -62,8 +62,8 @@ export async function api(path: string, options: RequestInit = {}) {
 export const auth = {
   login: (username: string, password: string) =>
     api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
-  register: (username: string, password: string, displayName: string | undefined) =>
-    api('/api/auth/register', { method: 'POST', body: JSON.stringify({ username, password, displayName }) }),
+  register: (username: string, password: string, displayName: string | undefined, email: string) =>
+    api('/api/auth/register', { method: 'POST', body: JSON.stringify({ username, password, displayName, email }) }),
   logout: () => api('/api/auth/logout', { method: 'POST' }),
   me: () => api('/api/auth/me'),
   refresh: () => api('/api/auth/refresh', { method: 'POST' }),
@@ -72,6 +72,8 @@ export const auth = {
     email?: string | null;
     bio?: string | null;
     avatarUrl?: string | null;
+    coverUrl?: string | null;
+    coverColor?: string | null;
   }) => api('/api/auth/me', { method: 'PATCH', body: JSON.stringify(data) }),
   // avatar data URL can exceed the default zod max(500), widened in api service
   changePassword: (currentPassword: string, newPassword: string) =>
@@ -113,6 +115,8 @@ export const feed = {
     api(`/api/feed/${postId}/replies`, { method: 'POST', body: JSON.stringify({ content }) }),
   getReplies: (postId: string) =>
     api(`/api/feed/${postId}/replies`),
+  deleteReply: (postId: string, replyId: string) =>
+    api(`/api/feed/${postId}/replies/${replyId}`, { method: 'DELETE' }),
 };
 
 export const admin = {
@@ -122,6 +126,11 @@ export const admin = {
     api(`/api/admin/approvals/${id}/reject`, { method: 'PATCH', body: JSON.stringify({ reason: reason || null }) }),
   resetUserPassword: (userId: string) =>
     api(`/api/admin/users/${userId}/reset-password`, { method: 'POST', body: JSON.stringify({ userId }) }),
+  users: () => api('/api/admin/users'),
+  banUser: (id: string) => api(`/api/admin/users/${id}/ban`, { method: 'PATCH', body: JSON.stringify({}) }),
+  unbanUser: (id: string) => api(`/api/admin/users/${id}/unban`, { method: 'PATCH', body: JSON.stringify({}) }),
+  kickUser: (id: string) => api(`/api/admin/users/${id}/kick`, { method: 'POST', body: JSON.stringify({}) }),
+  deleteUser: (id: string) => api(`/api/admin/users/${id}`, { method: 'DELETE' }),
 };
 
 export const oauth = {

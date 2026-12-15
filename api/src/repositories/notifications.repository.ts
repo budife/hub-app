@@ -9,6 +9,7 @@ export async function create(data: {
   type: string;
   postId?: string | null;
   replyId?: string | null;
+  partnerUserId?: string | null;
 }) {
   const rows = await db
     .insert(notifications)
@@ -18,6 +19,7 @@ export async function create(data: {
       type: data.type,
       postId: data.postId ?? null,
       replyId: data.replyId ?? null,
+      partnerUserId: data.partnerUserId ?? null,
     })
     .returning({ id: notifications.id });
   return rows[0]?.id ?? null;
@@ -30,6 +32,7 @@ export async function listForUser(userId: string, limit = 30) {
       type: notifications.type,
       postId: notifications.postId,
       replyId: notifications.replyId,
+      partnerUserId: notifications.partnerUserId,
       readAt: notifications.readAt,
       createdAt: notifications.createdAt,
       actorId: notifications.actorId,
@@ -48,6 +51,7 @@ export async function listForUser(userId: string, limit = 30) {
     type: r.type,
     postId: r.postId,
     replyId: r.replyId,
+    partnerUserId: r.partnerUserId,
     read: r.readAt !== null,
     createdAt: r.createdAt,
     actor: r.actorId

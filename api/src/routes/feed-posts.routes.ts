@@ -15,5 +15,6 @@ app.post('/:id/reactions', authenticate, feedPostsController.addReaction);
 app.delete('/:id/reactions/:emoji', authenticate, feedPostsController.removeReaction);
 app.post('/:id/replies', authenticate, feedPostsController.addReply);
 app.get('/:id/replies', authenticate, feedPostsController.getReplies);
+app.delete('/:id/replies/:replyId', authenticate, feedPostsController.deleteReply);
 
 export default app;

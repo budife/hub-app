@@ -1,8 +1,11 @@
 import { redirect } from '@sveltejs/kit';
-import { getRequestEvent } from '$app/server';
 import type { LayoutServerLoad } from './$types';
 
-const protectedRoutes = ['/calendar', '/timeline', '/profile', '/scrap-book'];
+// Semua halaman publik: tidak butuh login dan tidak memakai navbar internal.
+const publicRoutes = ['/', '/login', '/register', '/forgot-password', '/reset-password', '/landing', '/pending'];
+
+// Halaman auth memakai layout guest (tanpa navbar, full-bleed).
+const authPages = ['/login', '/register', '/forgot-password', '/reset-password', '/landing'];
 const fullscreenRoutes = ['/calendar', '/timeline', '/review', '/map', '/profile', '/mini-projects'];
 const staticTopLevel = [
   'login', 'register', 'feed', 'profile', 'settings', 'calendar', 'timeline',
@@ -17,32 +20,52 @@ function isUsernamePath(pathname: string): boolean {
   return !staticTopLevel.includes(segments[0]);
 }
 
-export const load: LayoutServerLoad = async ({ url }) => {
-  const event = getRequestEvent();
+function isAuthPage(pathname: string): boolean {
+  return authPages.some((p) => pathname === p || pathname.startsWith(p + '/'));
+}
+
+function isPublic(pathname: string): boolean {
+  return publicRoutes.some((p) => pathname === p || pathname.startsWith(p + '/'));
+}
+
+export const load: LayoutServerLoad = async (event) => {
+  const { url } = event;
   const origin = event.url.origin;
-  const accessToken = event.cookies.get('access_token');
-  const refreshToken = event.cookies.get('refresh_token');
+  const cookieHeader = event.request.headers.get('cookie') || '';
 
   let user: any = null;
-  if (accessToken) {
-    const me = await fetch(new URL('/api/auth/me', origin), {
-      headers: { cookie: `access_token=${accessToken}` },
-    });
-    if (me.ok) user = (await me.json()).data ?? null;
+  // /api/auth/me falls back to the refresh cookie (read-only), so SSR stays
+  // usable when the 15-minute access token expired but the session is alive.
+  const me = await fetch(new URL('/api/auth/me', origin), {
+    headers: { cookie: cookieHeader },
+  });
+  let blockedMessage = '';
+  if (me.ok) {
+    user = (await me.json()).data ?? null;
+  } else if (me.status === 403) {
+    // Pending/rejected/banned accounts: keep them out of internal pages.
+    try {
+      const body: any = await me.json();
+      if (body?.error?.code === 'ACCOUNT_NOT_APPROVED') {
+        blockedMessage = body.error.message || 'Akun Anda masih menunggu persetujuan admin';
+      }
+    } catch { /* ignore */ }
   }
 
-  // NOTE: do NOT rotate the refresh token here. SSR Set-Cookie forwarding is
-  // unreliable; rotating server-side can consume the refresh token without
-  // storing the replacement in the browser, which logs the user out.
-  // The client refreshes on mount via auth.me() when the access token expired.
-  const isProtected =
-    protectedRoutes.some((r) => url.pathname.startsWith(r)) || isUsernamePath(url.pathname);
-  if (!user && isProtected && !refreshToken) {
+  // Account exists but is not approved yet: only /pending is reachable.
+  if (blockedMessage && !isPublic(url.pathname)) {
+    redirect(302, '/pending');
+  }
+
+  // Every route except public auth/landing is protected: /feed, /review,
+  // /map, /mini-projects, /settings, /pending and /<username> included.
+  if (!user && !blockedMessage && !isPublic(url.pathname)) {
     redirect(302, `/login?redirect=${encodeURIComponent(url.pathname + url.search)}`);
   }
 
   return {
     user,
+    isAuthPage: isAuthPage(url.pathname),
     isFullBleed:
       fullscreenRoutes.some((r) => url.pathname === r || url.pathname.startsWith(r + '/')) ||
       url.pathname === '/mini-projects' ||

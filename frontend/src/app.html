@@ -208,13 +208,13 @@
 			select,
 			textarea {
 				width: 100%;
-				padding: 0.6rem 0.85rem;
-				border: 1px solid var(--border-strong);
-				border-radius: 10px;
-				background: var(--surface-solid);
+				padding: 0.65rem 0.9rem;
+				border: none;
+				border-radius: 12px;
+				background: var(--accent-bg);
 				color: var(--text);
 				font-size: 0.9rem;
-				transition: border-color 0.16s, box-shadow 0.16s, background 0.16s;
+				transition: background 0.16s, box-shadow 0.16s;
 			}
 
 			.input::placeholder,
@@ -227,8 +227,7 @@
 			select:focus,
 			textarea:focus {
 				outline: none;
-				border-color: var(--accent);
-				box-shadow: 0 0 0 3px var(--accent-bg);
+				box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.22);
 				background: var(--bg-elevated);
 			}
 
@@ -338,6 +337,45 @@
 				border: 1px solid var(--accent-bg-strong);
 			}
 
+			/* Page title — consistent with login .auth-title */
+			.page-heading {
+				color: var(--text);
+				font-size: clamp(1.5rem, 3vw, 2rem);
+				font-weight: 700;
+				letter-spacing: -0.02em;
+				line-height: 1.2;
+			}
+
+			.page-subheading {
+				color: var(--text-muted);
+				font-size: 0.95rem;
+				line-height: 1.5;
+			}
+
+			/* Feedback banner — same as login .feedback */
+			.hb-feedback {
+				display: flex;
+				align-items: flex-start;
+				gap: 8px;
+				padding: 10px 14px;
+				border-radius: 12px;
+				font-size: 12px;
+				font-weight: 500;
+				line-height: 1.5;
+			}
+
+			.hb-feedback.success {
+				border: 1px solid #bbf7d0;
+				background: #f0fdf4;
+				color: #15803d;
+			}
+
+			.hb-feedback.error {
+				border: 1px solid #fecaca;
+				background: #fef2f2;
+				color: #b91c1c;
+			}
+
 			/* ---- Motion ---- */
 			@keyframes fadeUp {
 				from {
@@ -365,6 +403,12 @@
 			}
 		</style>
 		<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+			rel="stylesheet"
+		/>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

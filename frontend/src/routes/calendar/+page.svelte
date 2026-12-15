@@ -6,25 +6,42 @@
     startTime?: string | null; endTime?: string | null;
     allDay: boolean; location?: string; photos?: string[];
     rating?: number | null; review?: string | null;
+    isPlan?: boolean; planStatus?: string; tags?: string | null;
+    checklist?: any[]; trackFromPost?: string | null; completedAt?: string | null;
   };
 
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const todayISO = () => new Date().toISOString().slice(0, 10);
 
-  let currentView = $state('month');
+  let mode = $state<'calendar' | 'planning'>('calendar');
+  let currentView = $state<'month' | 'week' | 'workweek' | 'day'>('month');
   let currentDate = $state(new Date());
   let selectedDate = $state(new Date());
-  let events = $state<Ev[]>([]);
   let miniDate = $state(new Date());
+  let events = $state<Ev[]>([]);
+  let loading = $state(true);
+  let sidebarOpen = $state(false);
+
+  // Event detail / edit modal
   let modalOpen = $state(false);
   let editingId = $state<string | null>(null);
   let error = $state('');
-  let sidebarOpen = $state(false);
 
-  function toggleSidebar() { sidebarOpen = !sidebarOpen; }
-  function closeSidebar() { sidebarOpen = false; }
+  // Add-plan modal (planning mode)
+  let planModalOpen = $state(false);
+  let planDate = $state<string>('');
+  let planForm = $state({
+    title: '', location: '', tags: '', content: '',
+    checklist: [] as { text: string; done: boolean }[],
+  });
+  let planError = $state('');
+  let planBusy = $state('');
 
-  let form = $state({ title: '', date: '', allDay: true, description: '', location: '', rating: '', review: '', photos: [] as File[] });
+  // Feed detail modal (trackFromPost)
+  let feedDetail: any = $state(null);
+
+  let form = $state({ title: '', date: '', allDay: true, description: '', location: '', rating: '', review: '', photos: [] as File[], startTime: '', endTime: '' });
   let photoPreviews = $state<string[]>([]);
 
   const fmt = (d: Date) =>
@@ -33,6 +50,7 @@
     a.getDate()===b.getDate() && a.getMonth()===b.getMonth() && a.getFullYear()===b.getFullYear();
 
   async function loadEvents() {
+    loading = true;
     try {
       const res = await fetch('/api/posts?limit=500', { credentials: 'include' });
       if (!res.ok) { events = []; return; }
@@ -43,15 +61,20 @@
         allDay: p.allDay ?? true, location: p.location || '',
         rating: p.rating ?? null, review: p.review ?? null,
         photos: p.photos || [],
+        isPlan: p.is_plan ?? false, planStatus: p.plan_status || 'scheduled',
+        tags: p.tags || null, checklist: p.checklist || [],
+        trackFromPost: p.track_from_post || null, completedAt: p.completed_at || null,
       }));
     } catch { events = []; }
+    finally { loading = false; }
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && modalOpen) {
-      closeModal();
-    }
+    if (e.key === 'Escape') { closeModal(); closePlanModal(); }
   }
+
+  function toggleSidebar() { sidebarOpen = !sidebarOpen; }
+  function closeSidebar() { sidebarOpen = false; }
 
   onMount(() => {
     loadEvents();
@@ -138,27 +161,31 @@
     });
   }
 
-  function openNew(date?: Date, hour?: number) {
-    const target = date ? new Date(date) : (currentView === 'day' ? new Date(currentDate) : new Date(selectedDate));
-    selectedDate = new Date(target);
-    currentDate = new Date(target);
-    miniDate = new Date(target);
-    editingId = null;
-    error = '';
-    photoPreviews = [];
-    form = {
-      title: '',
-      date: fmt(target),
-      allDay: true,
-      startTime: '',
-      endTime: '',
-      description: '',
-      location: '',
-      rating: '',
-      review: '',
-      photos: [],
-    };
-    modalOpen = true;
+  function switchView(v: string) {
+    currentView = v as any;
+    if (v === 'day') currentDate = new Date(selectedDate);
+    closeSidebar();
+  }
+
+  function goToday() { currentDate = new Date(); selectedDate = new Date(); miniDate = new Date(); }
+
+  function navDate(dir: number) {
+    const d = new Date(currentDate);
+    if (currentView === 'day') d.setDate(d.getDate() + dir);
+    else if (currentView === 'week' || currentView === 'workweek') d.setDate(d.getDate() + dir * 7);
+    else d.setMonth(d.getMonth() + dir);
+    currentDate = d;
+    selectedDate = new Date(d);
+    miniDate = new Date(d);
+  }
+
+  // ---- Cell click behavior ----
+  function onCellClick(date: Date, hour?: number) {
+    if (mode === 'planning') {
+      selectedDate = new Date(date); currentDate = new Date(date); miniDate = new Date(date);
+      openPlanModal(fmt(date));
+    }
+    // calendar mode: empty cell does nothing
   }
 
   function openEdit(ev: Ev, e: Event) {
@@ -169,9 +196,7 @@
     const parts = ev.date.split('-').map(Number);
     if (parts.length === 3 && !parts.some(isNaN)) {
       const evDate = new Date(parts[0], parts[1] - 1, parts[2]);
-      selectedDate = evDate;
-      currentDate = evDate;
-      miniDate = evDate;
+      selectedDate = evDate; currentDate = evDate; miniDate = evDate;
     }
     form = {
       title: ev.title,
@@ -188,6 +213,21 @@
     modalOpen = true;
   }
 
+  async function openFeedPost(id: string) {
+    try {
+      const res = await fetch(`/api/feed/${id}`, { credentials: 'include' });
+      if (!res.ok) return;
+      const json = await res.json();
+      feedDetail = json.data || json;
+    } catch { /* ignore */ }
+  }
+
+  function openEvent(ev: Ev, e: Event) {
+    e.stopPropagation();
+    if (ev.trackFromPost) { openFeedPost(ev.trackFromPost); return; }
+    openEdit(ev, e);
+  }
+
   function closeModal() {
     modalOpen = false;
     editingId = null;
@@ -199,10 +239,7 @@
     const input = e.target as HTMLInputElement;
     if (!input.files) return;
     const newFiles = Array.from(input.files);
-    if (form.photos.length + newFiles.length > 5) {
-      error = 'Maksimal 5 foto';
-      return;
-    }
+    if (form.photos.length + newFiles.length > 5) { error = 'Maksimal 5 foto'; return; }
     for (const file of newFiles) {
       form.photos.push(file);
       photoPreviews.push(URL.createObjectURL(file));
@@ -212,47 +249,37 @@
 
   function removePhoto(previewUrl: string) {
     const idx = photoPreviews.indexOf(previewUrl);
-    if (idx !== -1) {
-      photoPreviews.splice(idx, 1);
-      form.photos.splice(idx, 1);
-      URL.revokeObjectURL(previewUrl);
-    }
+    if (idx !== -1) { photoPreviews.splice(idx, 1); form.photos.splice(idx, 1); URL.revokeObjectURL(previewUrl); }
   }
 
   async function save(e: Event) {
     e.preventDefault();
     error = '';
     if (!form.rating || !form.review.trim()) { error = 'Rating dan ulasan wajib diisi'; return; }
-    // Auto-generate title from review if empty
     const title = form.title.trim() || form.review.trim().slice(0, 50);
-    const formData = new FormData();
-    formData.append('title', title);
-    formData.append('dateKey', form.date);
-    formData.append('content', form.description);
-    formData.append('allDay', String(form.allDay));
-    formData.append('startTime', form.startTime);
-    formData.append('endTime', form.endTime);
-    formData.append('location', form.location);
-    formData.append('rating', String(form.rating));
-    formData.append('review', form.review.trim());
-    for (const file of form.photos) {
-      formData.append('photos', file);
-    }
+    const fd = new FormData();
+    fd.append('title', title);
+    fd.append('dateKey', form.date);
+    fd.append('content', form.description);
+    fd.append('allDay', String(form.allDay));
+    fd.append('startTime', form.startTime);
+    fd.append('endTime', form.endTime);
+    fd.append('location', form.location);
+    fd.append('rating', String(form.rating));
+    fd.append('review', form.review.trim());
+    for (const file of form.photos) fd.append('photos', file);
     const url = editingId ? `/api/posts/${editingId}` : '/api/posts';
     const method = editingId ? 'PATCH' : 'POST';
-    const res = await fetch(url, { method, credentials: 'include', body: formData });
+    const res = await fetch(url, { method, credentials: 'include', body: fd });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      error = j?.error?.message || `Save failed (${res.status})`;
-      return;
+      error = j?.error?.message || `Save failed (${res.status})`; return;
     }
     await loadEvents();
     const parts = form.date.split('-').map(Number);
     if (parts.length === 3 && !parts.some(isNaN)) {
       const evDate = new Date(parts[0], parts[1] - 1, parts[2]);
-      selectedDate = evDate;
-      currentDate = evDate;
-      miniDate = evDate;
+      selectedDate = evDate; currentDate = evDate; miniDate = evDate;
     }
     closeModal();
   }
@@ -261,32 +288,87 @@
     if (!editingId || !confirm('Delete this event?')) return;
     const res = await fetch(`/api/posts/${editingId}`, { method: 'DELETE', credentials: 'include' });
     if (!res.ok) { error = 'Delete failed'; return; }
+    await loadEvents(); closeModal();
+  }
+
+  // ---- Plan modal (planning mode) ----
+  function openPlanModal(dateKey: string) {
+    planDate = dateKey;
+    planForm = { title: '', location: '', tags: '', content: '', checklist: [] };
+    planError = '';
+    planModalOpen = true;
+  }
+
+  function closePlanModal() {
+    planModalOpen = false;
+    planForm = { title: '', location: '', tags: '', content: '', checklist: [] };
+    planError = '';
+  }
+
+  function addCheckItem() {
+    planForm.checklist = [...planForm.checklist, { text: '', done: false }];
+  }
+
+  function removeCheckItem(i: number) {
+    planForm.checklist = planForm.checklist.filter((_, idx) => idx !== i);
+  }
+
+  function toggleCheck(i: number) {
+    const item = planForm.checklist[i];
+    if (item) item.done = !item.done;
+  }
+
+  async function submitPlan(e: Event) {
+    e.preventDefault();
+    planError = '';
+    if (!planForm.title.trim()) { planError = 'Judul rencana wajib diisi'; return; }
+    const fd = new FormData();
+    fd.append('title', planForm.title.trim());
+    fd.append('location', planForm.location);
+    fd.append('tags', planForm.tags);
+    fd.append('content', planForm.content);
+    fd.append('isPlan', 'true');
+    fd.append('planStatus', 'scheduled');
+    fd.append('dateKey', planDate);
+    fd.append('checklist', JSON.stringify(planForm.checklist.map(c => ({ text: c.text, done: c.done }))));
+    planBusy = 'create';
+    const res = await fetch('/api/posts', { method: 'POST', credentials: 'include', body: fd });
+    planBusy = '';
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      planError = j?.error?.message || `Gagal simpan rencana (${res.status})`; return;
+    }
     await loadEvents();
-    closeModal();
+    closePlanModal();
   }
 
-  function switchView(v: string) {
-    currentView = v;
-    if (v === 'day') {
-      currentDate = new Date(selectedDate);
-    }
-    closeSidebar();
+  async function togglePlanDone(ev: Ev) {
+    const next = ev.planStatus === 'done' ? 'scheduled' : 'done';
+    planBusy = `done:${ev.id}`;
+    const fd = new FormData();
+    fd.append('planStatus', next);
+    fd.append('completedAt', next === 'done' ? new Date().toISOString() : '');
+    const res = await fetch(`/api/posts/${ev.id}`, { method: 'PATCH', credentials: 'include', body: fd });
+    planBusy = '';
+    if (!res.ok) { alert('Gagal ubah status'); return; }
+    await loadEvents();
   }
 
-  function goToday() { currentDate = new Date(); selectedDate = new Date(); miniDate = new Date(); }
-
-  function navDate(dir: number) {
-    const d = new Date(currentDate);
-    if (currentView === 'day') {
-      d.setDate(d.getDate() + dir);
-    } else if (currentView === 'week' || currentView === 'workweek') {
-      d.setDate(d.getDate() + dir * 7);
-    } else {
-      d.setMonth(d.getMonth() + dir);
+  async function postPlanToFeed(ev: Ev) {
+    planBusy = `feed:${ev.id}`;
+    const res = await fetch(`/api/posts/${ev.id}/to-feed`, { method: 'POST', credentials: 'include' });
+    planBusy = '';
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      alert(j?.error?.message || 'Gagal post ke feed');
+      return;
     }
-    currentDate = d;
-    selectedDate = new Date(d);
-    miniDate = new Date(d);
+    await loadEvents();
+  }
+
+  function planChecklistDone(ev: Ev) {
+    const list = ev.checklist || [];
+    return list.filter((c: any) => c.done).length;
   }
 </script>
 
@@ -296,167 +378,244 @@
 </svelte:head>
 
 <div class="cal-app">
-  <header class="calendar-toolbar">
-    <div class="toolbar-left">
-      <button class="toolbar-btn sidebar-toggle" onclick={toggleSidebar} aria-label="Toggle sidebar">☰</button>
-      <button class="btn-primary" onclick={() => openNew()}><span>+ New event</span></button>
-    </div>
-    <div class="toolbar-center">
-      {#each ['day','workweek','week','month'] as v}
-        <button class="view-btn" data-icon={v === 'day' ? '📅' : v === 'workweek' ? '💼' : v === 'week' ? '📆' : '🗓️'} class:active={currentView === v} onclick={() => switchView(v)}>{v === 'workweek' ? 'Work week' : v[0].toUpperCase() + v.slice(1)}</button>
-      {/each}
-    </div>
-    <div class="toolbar-right">
-      <button class="toolbar-btn" onclick={() => window.print()}><span>Print</span></button>
-    </div>
-  </header>
-
-  <div class="sidebar-overlay" class:visible={sidebarOpen} onclick={closeSidebar}></div>
-
-  <div class="calendar-layout">
-    <aside class="calendar-sidebar" class:open={sidebarOpen}>
-      <div class="mini-calendar">
-        <div class="mini-calendar-header">
-          <button class="mini-nav-btn" onclick={() => { const d = new Date(miniDate); d.setMonth(d.getMonth()-1); miniDate = d; }}>‹</button>
-          <div class="mini-month-display">{MONTHS[miniDate.getMonth()]} {miniDate.getFullYear()}</div>
-          <button class="mini-nav-btn" onclick={() => { const d = new Date(miniDate); d.setMonth(d.getMonth()+1); miniDate = d; }}>›</button>
+  <div class="calendar-page">
+    <header class="calendar-toolbar">
+      <div class="toolbar-left">
+        <button class="toolbar-btn sidebar-toggle" onclick={toggleSidebar} aria-label="Toggle sidebar">☰</button>
+        {#if mode === 'planning'}
+          <button class="btn-primary" onclick={() => openPlanModal(todayISO())}><span>+ Tambah Rencana</span></button>
+        {:else}
+          <button class="btn-primary" disabled title="Buat rencana di Planning Mode"><span>+ New event</span></button>
+        {/if}
+      </div>
+      <div class="toolbar-center">
+        <div class="mode-toggle">
+          <button class="mode-btn" class:active={mode === 'calendar'} onclick={() => mode = 'calendar'}>Calendar View</button>
+          <button class="mode-btn" class:active={mode === 'planning'} onclick={() => mode = 'planning'}>Planning Mode</button>
         </div>
-        <div class="mini-weekdays">
-          {#each ['S','M','T','W','T','F','S'] as d}<div class="mini-weekday">{d}</div>{/each}
-        </div>
-        <div class="mini-dates">
-          {#each miniCells as c}
-            <div class="mini-date" class:other-month={c.other} class:today={c.today} class:selected={c.selected}
-                 onclick={() => { selectedDate = new Date(c.date); currentDate = new Date(c.date); miniDate = new Date(c.date); closeSidebar(); }}>
-              {c.date.getDate()}
-            </div>
+        {#if mode === 'calendar'}
+          {#each ['day','workweek','week','month'] as v}
+            <button class="view-btn" data-icon={v === 'day' ? '📅' : v === 'workweek' ? '💼' : v === 'week' ? '📆' : '🗓️'} class:active={currentView === v} onclick={() => switchView(v)}>{v === 'workweek' ? 'Work week' : v[0].toUpperCase() + v.slice(1)}</button>
           {/each}
-        </div>
+        {/if}
       </div>
-    </aside>
-
-    <main class="calendar-main">
-      <div class="calendar-header">
-        <div class="calendar-nav">
-          <button class="nav-btn" onclick={goToday}>Today</button>
-          <button class="nav-btn-icon" onclick={() => navDate(-1)}>‹</button>
-          <button class="nav-btn-icon" onclick={() => navDate(1)}>›</button>
-          <div class="current-month">{navTitle}</div>
-        </div>
+      <div class="toolbar-right">
+        <button class="toolbar-btn" onclick={() => window.print()}><span>Print</span></button>
       </div>
+    </header>
 
-      {#if currentView === 'month'}
-        <div class="month-view">
-          <div class="weekday-headers">
-            {#each ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] as d}
-              <div class="weekday-header">{d}</div>
+    <div class="sidebar-overlay" class:visible={sidebarOpen} onclick={closeSidebar}></div>
+
+    <div class="calendar-layout">
+      <aside class="calendar-sidebar" class:open={sidebarOpen}>
+        <div class="mini-calendar">
+          <div class="mini-calendar-header">
+            <button class="mini-nav-btn" onclick={() => { const d = new Date(miniDate); d.setMonth(d.getMonth()-1); miniDate = d; }}>‹</button>
+            <div class="mini-month-display">{MONTHS[miniDate.getMonth()]} {miniDate.getFullYear()}</div>
+            <button class="mini-nav-btn" onclick={() => { const d = new Date(miniDate); d.setMonth(d.getMonth()+1); miniDate = d; }}>›</button>
+          </div>
+          <div class="mini-weekdays">
+            {#each ['S','M','T','W','T','F','S'] as d}<div class="mini-weekday">{d}</div>{/each}
+          </div>
+          <div class="mini-dates">
+            {#each miniCells as c}
+              <div class="mini-date" class:other-month={c.other} class:today={c.today} class:selected={c.selected}
+                   onclick={() => { selectedDate = new Date(c.date); currentDate = new Date(c.date); miniDate = new Date(c.date); closeSidebar(); }}>
+                {c.date.getDate()}
+              </div>
             {/each}
           </div>
-          <div class="calendar-grid">
-            {#each monthCells as c}
-              <div class="calendar-day" class:other-month={c.other} class:today={c.today} class:selected={c.selected}
-                   onclick={() => openNew(c.date)}>
-                <div class="day-number">{c.date.getDate()}</div>
-                {#if eventsOn(c.key).length}
-                  <div class="day-events">
-                    {#each eventsOn(c.key).slice(0,3) as ev}
-                      <div class="event-item" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEdit(ev, e)}>
-                        {#if ev.startTime}<span class="event-time">{ev.startTime}</span>{/if}
+        </div>
+      </aside>
+
+      <main class="calendar-main">
+        <div class="calendar-header">
+          <div class="calendar-nav">
+            <button class="nav-btn" onclick={goToday}>Today</button>
+            <button class="nav-btn-icon" onclick={() => navDate(-1)}>‹</button>
+            <button class="nav-btn-icon" onclick={() => navDate(1)}>›</button>
+            <div class="current-month">{navTitle}</div>
+          </div>
+        </div>
+
+        {#if currentView === 'month'}
+          <div class="month-view">
+            <div class="weekday-headers">
+              {#each ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] as d}
+                <div class="weekday-header">{d}</div>
+              {/each}
+            </div>
+            <div class="calendar-grid">
+              {#each monthCells as c}
+                <div class="calendar-day" class:other-month={c.other} class:today={c.today} class:selected={c.selected}
+                     onclick={() => onCellClick(c.date)}>
+                  <div class="day-number">{c.date.getDate()}</div>
+                  {#if loading}
+                    <div class="day-events">
+                      {#each [0,1,2,3] as _}<div class="skeleton-loading" aria-hidden="true"></div>{/each}
+                    </div>
+                  {:else if eventsOn(c.key).length}
+                    <div class="day-events">
+                      {#each eventsOn(c.key).slice(0,3) as ev}
+                        <div class="event-item" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                          {#if ev.startTime}<span class="event-time">{ev.startTime}</span>{/if}
+                          {#if ev.trackFromPost}<span class="event-badge" title="Tertaut ke feed">●</span>{/if}
+                          <span class="event-name">{ev.title}</span>
+                        </div>
+                      {/each}
+                      {#if eventsOn(c.key).length > 3}
+                        <div class="more-events">+{eventsOn(c.key).length - 3} more</div>
+                      {/if}
+                    </div>
+                  {:else if mode === 'planning'}
+                    <div class="day-events">
+                      <div class="add-plan-hint">+ Tambah rencana</div>
+                    </div>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          </div>
+        {:else if currentView === 'week' || currentView === 'workweek'}
+          <div class="week-view">
+            <div class="week-header">
+              <div class="week-day-header empty-corner"></div>
+              {#each weekDays as d}
+                <div class="week-day-header clickable" onclick={() => { selectedDate = new Date(d); currentDate = new Date(d); currentView = 'day'; }}>
+                  <div class="week-day-name">{DAYS[d.getDay()]}</div>
+                  <div class="week-day-date">{d.getDate()}</div>
+                </div>
+              {/each}
+            </div>
+
+            <div class="week-allday-row">
+              <div class="time-slot allday-slot">All day</div>
+              {#each weekDays as d}
+                <div class="week-allday-cell" onclick={() => onCellClick(d)}>
+                  {#if loading}
+                    <div class="event-item skeleton-loading" aria-hidden="true"></div>
+                  {:else if getDayAllDayEvents(d).length}
+                    {#each getDayAllDayEvents(d) as ev}
+                      <div class="event-item mini allday" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
                         <span class="event-name">{ev.title}</span>
                       </div>
                     {/each}
-                    {#if eventsOn(c.key).length > 3}
-                      <div class="more-events">+{eventsOn(c.key).length - 3} more</div>
-                    {/if}
-                  </div>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        </div>
-      {:else if currentView === 'week' || currentView === 'workweek'}
-        <div class="week-view">
-          <div class="week-header">
-            <div class="week-day-header empty-corner"></div>
-            {#each weekDays as d}
-              <div class="week-day-header clickable" onclick={() => { selectedDate = new Date(d); currentDate = new Date(d); currentView = 'day'; }}>
-                <div class="week-day-name">{DAYS[d.getDay()]}</div>
-                <div class="week-day-date">{d.getDate()}</div>
-              </div>
-            {/each}
-          </div>
-
-          <div class="week-allday-row">
-            <div class="time-slot allday-slot">All day</div>
-            {#each weekDays as d}
-              <div class="week-allday-cell" onclick={() => openNew(d)}>
-                {#each getDayAllDayEvents(d) as ev}
-                  <div class="event-item mini allday" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEdit(ev, e)}>
-                    <span class="event-name">{ev.title}</span>
-                  </div>
-                {/each}
-              </div>
-            {/each}
-          </div>
-
-          <div class="week-grid">
-            {#each Array(24) as _, hour}
-              <div class="time-slot">{hour === 0 ? '12 AM' : hour < 12 ? hour + ' AM' : hour === 12 ? '12 PM' : (hour - 12) + ' PM'}</div>
-              {#each weekDays as d}
-                <div class="hour-cell" onclick={() => openNew(d, hour)}>
-                  {#each getEventsForHour(d, hour) as ev}
-                    <div class="event-item mini timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEdit(ev, e)}>
-                      {#if ev.startTime}<span class="event-time">{ev.startTime}</span>{/if}
-                      <span class="event-name">{ev.title}</span>
-                    </div>
-                  {/each}
+                  {:else if mode === 'planning'}
+                    <div class="add-plan-hint">+ Tambah rencana</div>
+                  {/if}
                 </div>
               {/each}
-            {/each}
-          </div>
-        </div>
-      {:else}
-        <div class="day-view">
-          <div class="day-header">
-            <div class="day-title">{DAYS[currentDate.getDay()]}, {MONTHS[currentDate.getMonth()]} {currentDate.getDate()}, {currentDate.getFullYear()}</div>
-            <button class="btn-primary mini" onclick={() => openNew(currentDate)}>+ Event hari ini</button>
-          </div>
+            </div>
 
-          <div class="day-allday-row">
-            <div class="time-slot allday-slot">All day</div>
-            <div class="allday-cell" onclick={() => openNew(currentDate)}>
-              {#if getDayAllDayEvents(currentDate).length === 0}
-                <span class="allday-placeholder">+ Klik untuk tambah event harian</span>
-              {:else}
-                {#each getDayAllDayEvents(currentDate) as ev}
-                                  <div class="event-item allday" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEdit(ev, e)}>
-                                    <span class="event-name">{ev.title}</span>
-                                    {#if ev.rating}<span class="event-rating">{"★".repeat(Math.min(ev.rating, 5))}</span>{/if}
-                                  </div>
-                                {/each}
-              {/if}
+            <div class="week-grid">
+              {#each Array(24) as _, hour}
+                <div class="time-slot">{hour === 0 ? '12 AM' : hour < 12 ? hour + ' AM' : hour === 12 ? '12 PM' : (hour - 12) + ' PM'}</div>
+                {#each weekDays as d}
+                  <div class="hour-cell" onclick={() => onCellClick(d, hour)}>
+                    {#if loading}
+                      <div class="event-item skeleton-loading" aria-hidden="true"></div>
+                    {:else if getEventsForHour(d, hour).length}
+                      {#each getEventsForHour(d, hour) as ev}
+                        <div class="event-item mini timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                          {#if ev.startTime}<span class="event-time">{ev.startTime}</span>{/if}
+                          {#if ev.trackFromPost}<span class="event-badge" title="Tertaut ke feed">●</span>{/if}
+                          <span class="event-name">{ev.title}</span>
+                        </div>
+                      {/each}
+                    {:else if mode === 'planning'}
+                      <div class="add-plan-hint">+</div>
+                    {/if}
+                  </div>
+                {/each}
+              {/each}
             </div>
           </div>
+        {:else}
+          <div class="day-view">
+            <div class="day-header">
+              <div class="day-title">{DAYS[currentDate.getDay()]}, {MONTHS[currentDate.getMonth()]} {currentDate.getDate()}, {currentDate.getFullYear()}</div>
+              {#if mode === 'planning'}
+                <button class="btn-primary mini" onclick={() => openPlanModal(fmt(currentDate))}>+ Tambah Rencana hari ini</button>
+              {:else}
+                <button class="btn-primary mini" disabled>+ Event hari ini</button>
+              {/if}
+            </div>
 
-          <div class="day-grid">
-            {#each Array(24) as _, hour}
-              <div class="time-slot">{hour === 0 ? '12 AM' : hour < 12 ? hour + ' AM' : hour === 12 ? '12 PM' : (hour - 12) + ' PM'}</div>
-              <div class="hour-cell" onclick={() => openNew(currentDate, hour)}>
-                {#each getEventsForHour(currentDate, hour) as ev}
-                                  <div class="event-item timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEdit(ev, e)}>
-                                    <span class="event-time">{ev.startTime}{ev.endTime ? ' – ' + ev.endTime : ''}</span>
-                                    <span class="event-name">{ev.title}</span>
-                                    {#if ev.rating}<span class="event-rating">{"★".repeat(Math.min(ev.rating, 5))}</span>{/if}
-                                  </div>
-                                {/each}
+            <div class="day-allday-row">
+              <div class="time-slot allday-slot">All day</div>
+              <div class="allday-cell" onclick={() => onCellClick(currentDate)}>
+                {#if loading}
+                  <div class="event-item skeleton-loading" aria-hidden="true"></div>
+                {:else if getDayAllDayEvents(currentDate).length === 0}
+                  <span class="allday-placeholder">{mode === 'planning' ? '+ Klik untuk tambah rencana' : 'Tidak ada event harian'}</span>
+                {:else}
+                  {#each getDayAllDayEvents(currentDate) as ev}
+                    <div class="event-item allday" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                      <span class="event-name">{ev.title}</span>
+                      {#if ev.rating}<span class="event-rating">{"★".repeat(Math.min(ev.rating, 5))}</span>{/if}
+                    </div>
+                  {/each}
+                {/if}
               </div>
-            {/each}
+            </div>
+
+            <div class="day-grid">
+              {#each Array(24) as _, hour}
+                <div class="time-slot">{hour === 0 ? '12 AM' : hour < 12 ? hour + ' AM' : hour === 12 ? '12 PM' : (hour - 12) + ' PM'}</div>
+                <div class="hour-cell" onclick={() => onCellClick(currentDate, hour)}>
+                  {#if loading}
+                    <div class="event-item skeleton-loading" aria-hidden="true"></div>
+                  {:else if getEventsForHour(currentDate, hour).length}
+                    {#each getEventsForHour(currentDate, hour) as ev}
+                      <div class="event-item timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                        <span class="event-time">{ev.startTime}{ev.endTime ? ' – ' + ev.endTime : ''}</span>
+                        <span class="event-name">{ev.title}</span>
+                        {#if ev.rating}<span class="event-rating">{"★".repeat(Math.min(ev.rating, 5))}</span>{/if}
+                      </div>
+                    {/each}
+                  {:else if mode === 'planning'}
+                    <div class="add-plan-hint">+</div>
+                  {/if}
+                </div>
+              {/each}
+            </div>
           </div>
-        </div>
-      {/if}
-    </main>
+        {/if}
+      </main>
+    </div>
   </div>
 </div>
+
+{#if feedDetail}
+  <div class="modal">
+    <div class="modal-backdrop" onclick={() => feedDetail = null}></div>
+    <div class="modal-dialog feed-detail-dialog">
+      <div class="modal-header">
+        <h3>Detail Feed</h3>
+        <button class="modal-close" onclick={() => feedDetail = null}>×</button>
+      </div>
+      <div class="modal-body feed-detail-body">
+        {#if feedDetail.photos?.length}
+          <div class="feed-detail-photos">
+            {#each feedDetail.photos as src}<img src={src} alt="Momen" />{/each}
+          </div>
+        {/if}
+        <p class="feed-detail-content">{feedDetail.content}</p>
+        <div class="feed-detail-meta">
+          <span>{feedDetail.createdAt ? feedDetail.createdAt.slice(0, 10) : ''}</span>
+          {#if feedDetail.placeMention}<span>{feedDetail.placeMention}</span>{/if}
+          {#if feedDetail.placeName}<span>{feedDetail.placeName}</span>{/if}
+        </div>
+        {#if feedDetail.rating}<div class="feed-detail-rating">{"★".repeat(feedDetail.rating)}{feedDetail.rating} / 5</div>{/if}
+        {#if feedDetail.review}<p class="feed-detail-review">{feedDetail.review}</p>{/if}
+        <div class="feed-detail-actions">
+          <a href={`/feed?post=${feedDetail.id}`} class="btn-primary small">Buka di Feed</a>
+          <button class="btn-secondary small" onclick={() => feedDetail = null}>Tutup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if modalOpen}
   <div class="modal">
@@ -468,8 +627,6 @@
       </div>
       <form class="modal-body" onsubmit={save} enctype="multipart/form-data">
         {#if error}<p class="form-error">{error}</p>{/if}
-        
-        <!-- Time planning - for scheduling -->
         <div class="form-group time-group">
           <label class="checkbox-label">
             <input type="checkbox" bind:checked={form.allDay} onchange={() => form.allDay = !form.allDay} />
@@ -488,30 +645,22 @@
             </div>
           </div>
         </div>
-        
-        <!-- Rating - prominent like Google Reviews -->
         <div class="form-group rating-group">
           <label>Rating</label>
           <div class="star-rating" role="radiogroup" aria-label="Rating">
             {#each [1,2,3,4,5] as star}
-              <button type="button" class="star-btn" class:filled={form.rating >= star} 
-                      onclick={() => form.rating = star} aria-label={`${star} bintang`}>
-                ★
-              </button>
+              <button type="button" class="star-btn" class:filled={Number(form.rating) >= star}
+                      onclick={() => form.rating = String(star)} aria-label={`${star} bintang`}>★</button>
             {/each}
           </div>
           <input type="hidden" bind:value={form.rating} />
         </div>
-        
-        <!-- Review text - main focus -->
         <div class="form-group">
-          <label>Ulasan <span class="required" style="display:none">*</span></label>
-          <textarea class="form-control review-text" rows="4" bind:value={form.review} 
-                    placeholder="Ceritakan pengalamanmu... (aktivitas, catatan, rencana)" required></textarea>
+          <label>Ulasan</label>
+          <textarea class="form-control review-text" rows="4" bind:value={form.review}
+                    placeholder="Ceritakan pengalamanmu..." required></textarea>
           <div class="char-count">{form.review.length}/1000</div>
         </div>
-        
-        <!-- Photos -->
         <div class="form-group">
           <label>Foto (maks 5)</label>
           <input type="file" class="form-control" accept="image/*" multiple onchange={handlePhotos} />
@@ -524,19 +673,14 @@
             {/each}
           </div>
         </div>
-        
-        <!-- Location - optional -->
         <div class="form-group">
           <label>Lokasi (opsional)</label>
           <input type="text" class="form-control" bind:value={form.location} placeholder="Nama tempat / alamat" />
         </div>
-        
-        <!-- Hidden fields for compatibility -->
         <input type="hidden" bind:value={form.title} />
         <input type="hidden" bind:value={form.date} />
         <input type="hidden" bind:value={form.allDay} />
         <input type="hidden" bind:value={form.description} />
-        
         <div class="modal-footer">
           <button type="button" class="btn-secondary" onclick={closeModal}>Batal</button>
           {#if editingId}<button type="button" class="btn-danger" onclick={remove}>Hapus</button>{/if}
@@ -547,11 +691,328 @@
   </div>
 {/if}
 
+{#if planModalOpen}
+  <div class="modal">
+    <div class="modal-backdrop" onclick={closePlanModal}></div>
+    <div class="modal-dialog plan-modal">
+      <div class="modal-header">
+        <h3>Tambah Rencana</h3>
+        <button class="modal-close" onclick={closePlanModal}>×</button>
+      </div>
+      <form class="modal-body" onsubmit={submitPlan}>
+        {#if planError}<p class="form-error">{planError}</p>{/if}
+        <div class="form-group">
+          <label>Tanggal</label>
+          <input type="date" class="form-control" bind:value={planDate} readonly />
+        </div>
+        <div class="form-group">
+          <label>Judul</label>
+          <input class="form-control" bind:value={planForm.title} placeholder="Mis. Koki bulan ini" maxlength="255" required />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>@Place</label>
+            <input class="form-control" bind:value={planForm.location} placeholder="Nama tempat" />
+          </div>
+          <div class="form-group">
+            <label>Kategori / Tag</label>
+            <input class="form-control" bind:value={planForm.tags} placeholder="masak, keluarga" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Catatan</label>
+          <textarea class="form-control" rows="3" bind:value={planForm.content} placeholder="Detail, referensi, atau ide..."></textarea>
+        </div>
+        <div class="form-group">
+          <label>Checklist</label>
+          <div class="checklist-input">
+            {#each planForm.checklist as item, i}
+              <div class="check-row">
+                <label class="check-label">
+                  <input type="checkbox" bind:checked={item.done} />
+                </label>
+                <input class="form-control" bind:value={item.text} placeholder="Item" />
+                <button type="button" class="icon-btn" onclick={() => removeCheckItem(i)} aria-label="Hapus item">×</button>
+              </div>
+            {/each}
+            <button type="button" class="add-item-btn" onclick={addCheckItem}>+ Tambah item</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" onclick={closePlanModal}>Batal</button>
+          <button type="submit" class="btn-primary plan-submit" disabled={planBusy === 'create'}>
+            {planBusy === 'create' ? 'Menyimpan...' : 'Simpan rencana'}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
 <style>
   .cal-app { height: 100%; display: flex; flex-direction: column; background: var(--bg); flex: 1; }
   .form-error { color: var(--accent); font-size: 13px; margin-bottom: 8px; font-weight: 600; }
 
-  /* ===== Review Modal (Google Review style) ===== */
+  /* ===== Hub App redesign: blue accent, card container ===== */
+  .calendar-page {
+    width: 100%;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 24px;
+    height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .cal-app {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 20px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    overflow: hidden;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mode-toggle {
+    display: flex;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .mode-btn {
+    background: transparent;
+    border: none;
+    padding: 5px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #64748b;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s;
+  }
+
+  .mode-btn.active {
+    background: #fff;
+    color: #1d4ed8;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  }
+
+  .event-badge {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #2563eb;
+    margin-right: 4px;
+    flex-shrink: 0;
+  }
+
+  .calendar-toolbar {
+    background: #fff;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .calendar-toolbar .btn-primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* Soft slate grid lines across views */
+  .calendar-layout :global(.calendar-grid),
+  .calendar-layout :global(.week-grid),
+  .calendar-layout :global(.day-grid),
+  .calendar-layout :global(.week-header),
+  .calendar-layout :global(.day-header),
+  .calendar-layout :global(.calendar-day),
+  .calendar-layout :global(.week-day-header),
+  .calendar-layout :global(.time-slot),
+  .calendar-layout :global(.hour-cell),
+  .calendar-layout :global(.week-allday-cell),
+  .calendar-layout :global(.allday-cell) {
+    border-color: #f1f5f9;
+  }
+
+  .calendar-layout :global(.week-day-header.today .week-day-date),
+  .calendar-layout :global(.day-header) {
+    color: #1d4ed8;
+  }
+
+  /* Fixed-height calendar container — grid renders instantly, no layout shift */
+  .calendar-main {
+    flex: 1;
+    overflow: auto;
+    min-height: 650px;
+  }
+
+  .month-view { flex: 1; min-height: 650px; }
+
+  .calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 0;
+  }
+
+  .calendar-day {
+    border-left: 1px solid #f1f5f9;
+    border-top: 1px solid #f1f5f9;
+    padding: 8px 6px;
+    min-height: 115px;
+    height: 115px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    transition: background 0.15s;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .calendar-day:hover { background: #f8fafc; }
+
+  .calendar-day.other-month { background: #f8fafc; color: #94a3b8; }
+
+  .day-number {
+    font-size: 13px;
+    color: #334155;
+    font-weight: 500;
+    padding: 4px 6px;
+    display: inline-block;
+    align-self: flex-start;
+    z-index: 1;
+  }
+
+  .calendar-day.other-month .day-number { color: #94a3b8; }
+
+  .calendar-day.today { background: #eff6ff; }
+
+  .calendar-day.today .day-number {
+    background: #2563eb;
+    color: #fff;
+    border-radius: 50%;
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .calendar-day.selected {
+    background: #eff6ff;
+    box-shadow: inset 0 0 0 2px #93c5fd;
+  }
+
+  .day-events {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    overflow: hidden;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .event-item {
+    background: #eff6ff;
+    border-left: 3px solid #2563eb;
+    padding: 4px 8px;
+    font-size: 12px;
+    color: #0f172a;
+    border-radius: 6px;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .event-item:hover { background: #dbeafe; transform: translateY(-1px); }
+
+  .event-item.mini { font-size: 11px; padding: 2px 6px; border-radius: 4px; }
+
+  .event-item.allday {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-left: 3px solid #2563eb;
+    font-weight: 500;
+  }
+
+  .event-item.timed {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-left: 3px solid #2563eb;
+  }
+
+  .event-time { font-size: 10px; color: #1d4ed8; font-weight: 600; white-space: nowrap; }
+
+  .event-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+
+  .event-rating { color: #2563eb; font-size: 10px; margin-left: auto; letter-spacing: 1px; }
+
+  .more-events {
+    font-size: 11px;
+    color: #64748b;
+    padding: 2px 6px;
+    background: #f1f5f9;
+    border-radius: 999px;
+    align-self: flex-start;
+    cursor: default;
+  }
+
+  /* Add plan hint in empty cells (planning mode) */
+  .add-plan-hint {
+    font-size: 11px;
+    color: #94a3b8;
+    padding: 2px 6px;
+    background: #f1f5f9;
+    border-radius: 999px;
+    align-self: flex-start;
+    cursor: pointer;
+    transition: all 0.15s;
+    opacity: 0;
+  }
+  .calendar-day:hover .add-plan-hint,
+  .week-allday-cell:hover .add-plan-hint,
+  .hour-cell:hover .add-plan-hint,
+  .allday-cell:hover .add-plan-hint { opacity: 1; }
+  .add-plan-hint:hover { background: #dbeafe; color: #1d4ed8; }
+
+  /* Skeleton loading */
+  .skeleton-loading {
+    height: 14px;
+    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.5s infinite;
+    border-radius: 4px;
+    margin: 2px 0;
+  }
+  @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+  /* Week / day fixed heights */
+  .week-view { flex: 1; min-height: 650px; overflow: auto; }
+  .week-header { min-height: 60px; }
+  .week-grid { flex: 1; min-height: 550px; }
+  .week-allday-row { min-height: 60px; }
+  .week-allday-cell { min-height: 50px; padding: 4px; }
+  .hour-cell { min-height: 42px; padding: 4px; }
+  .time-slot { width: 60px; flex-shrink: 0; padding: 4px 8px; font-size: 11px; color: #64748b; }
+
+  .day-view { flex: 1; min-height: 650px; overflow: auto; }
+  .day-header { padding: 12px 16px; }
+  .day-allday-row { min-height: 50px; }
+  .allday-cell { min-height: 40px; padding: 8px; }
+  .day-grid { flex: 1; min-height: 550px; }
+
+  /* ===== Review Modal ===== */
   .review-modal { max-width: 520px; }
   .rating-group { margin-bottom: 16px; }
   .rating-group label { display: block; font-weight: 600; margin-bottom: 8px; color: var(--text); }
@@ -567,16 +1028,51 @@
   .modal-dialog.review-modal .modal-footer { padding-top: 8px; border-top: 1px solid var(--border); margin-top: 8px; }
   .modal-dialog.review-modal .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 
-  /* ===== Time Planning ===== */
   .time-group { margin-bottom: 16px; }
   .time-inputs.hidden { display: none; }
   .time-inputs .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .time-inputs label { font-size: 13px; font-weight: 500; color: var(--text-muted); }
   input[type="time"].form-control { padding: 10px 12px; font-size: 14px; }
 
+  /* ===== Plan Modal ===== */
+  .plan-modal { max-width: 480px; }
+  .plan-modal .modal-body { padding: 20px 24px; }
+  .plan-modal .form-group { margin-bottom: 14px; }
+  .plan-modal label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
+  .plan-modal .checklist-input { display: flex; flex-direction: column; gap: 6px; }
+  .plan-modal .check-row { display: flex; align-items: center; gap: 6px; }
+  .plan-modal .check-row .form-control { flex: 1; }
+  .plan-modal .check-label { display: flex; align-items: center; margin: 0; }
+  .plan-modal .check-label input { width: 18px; height: 18px; accent-color: #2563eb; }
+  .plan-modal .icon-btn {
+    border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 8px;
+    width: 34px; min-width: 34px; height: 34px; cursor: pointer; color: #64748b; font-size: 16px;
+  }
+  .plan-modal .icon-btn:hover { background: #fee2e2; color: #dc2626; border-color: #fecaca; }
+  .plan-modal .add-item-btn {
+    background: #eff6ff; color: #1d4ed8; border: 1px dashed #bfdbfe;
+    border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer; align-self: flex-start;
+  }
+  .plan-modal .add-item-btn:hover { background: #dbeafe; }
+  .plan-modal .plan-submit { align-self: flex-start; margin-top: 2px; }
+  .plan-modal .modal-footer { padding-top: 8px; border-top: 1px solid var(--border); margin-top: 8px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+
+  /* ===== Feed detail dialog ===== */
+  .feed-detail-dialog { max-width: 460px; }
+  .feed-detail-body { display: flex; flex-direction: column; gap: 12px; }
+  .feed-detail-photos { display: flex; gap: 8px; flex-wrap: wrap; }
+  .feed-detail-photos img {
+    width: 96px; height: 96px; object-fit: cover;
+    border-radius: 10px; border: 1px solid #e2e8f0;
+  }
+  .feed-detail-content { margin: 0; font-size: 14px; color: #0f172a; white-space: pre-wrap; }
+  .feed-detail-meta { display: flex; gap: 8px; font-size: 12px; color: #64748b; flex-wrap: wrap; }
+  .feed-detail-rating { font-size: 13px; color: #2563eb; font-weight: 600; }
+  .feed-detail-review { margin: 0; font-size: 13px; color: #475569; white-space: pre-wrap; }
+  .feed-detail-actions { display: flex; gap: 8px; align-items: center; }
+
   /* ===== Mobile Responsive ===== */
   @media (max-width: 768px) {
-    /* Toolbar: stack, hide labels on view btns, compact */
     .calendar-toolbar {
       height: auto;
       padding: 8px 12px;
@@ -594,7 +1090,6 @@
     .toolbar-btn span { display: none; }
     .toolbar-btn { padding: 8px; min-width: 44px; }
 
-    /* Sidebar: drawer overlay */
     .calendar-sidebar {
       position: fixed;
       left: -250px;
@@ -617,48 +1112,44 @@
     }
     .sidebar-overlay.visible { opacity: 1; pointer-events: auto; }
 
-    /* Main area: full width */
     .calendar-layout { flex-direction: column; }
-    .calendar-main { width: 100%; }
+    .calendar-main { width: 100%; min-height: 500px; }
 
-    /* Month view: horizontal scroll */
-    .month-view { overflow-x: auto; }
+    .month-view { overflow-x: auto; min-height: 500px; }
     .weekday-headers { min-width: 600px; }
     .calendar-grid { min-width: 600px; }
-    .calendar-day { min-width: 85px; min-height: 70px; padding: 3px; }
+    .calendar-day { min-width: 85px; min-height: 70px; height: 70px; padding: 4px; }
     .day-number { font-size: 11px; padding: 2px 4px; }
     .calendar-day.today .day-number { width: 20px; height: 20px; font-size: 11px; }
     .event-item { font-size: 10px; padding: 2px 6px; border-left-width: 2px; }
     .event-time { display: none; }
     .more-events { font-size: 10px; padding: 1px 4px; }
+    .add-plan-hint { font-size: 9px; padding: 1px 4px; opacity: 1; }
 
-    /* Week view: horizontal scroll, compact time labels */
-    .week-view { overflow-x: auto; }
+    .week-view { overflow-x: auto; min-height: 500px; }
     .week-header { min-width: 600px; }
-    .week-grid { min-width: 600px; }
+    .week-grid { min-width: 600px; min-height: 450px; }
     .week-day-header { min-width: 85px; padding: 6px 2px; }
     .week-day-name { font-size: 9px; }
     .week-day-date { font-size: 13px; }
     .week-day-header.today .week-day-date { width: 24px; height: 24px; font-size: 11px; }
     .time-slot { display: none; }
-    .week-allday-row { min-width: 600px; }
+    .week-allday-row { min-width: 600px; min-height: 50px; }
     .week-allday-cell { min-width: 85px; padding: 3px; min-height: 30px; }
-    .hour-cell { min-width: 85px; min-height: 48px; padding: 2px 4px; }
+    .hour-cell { min-width: 85px; min-height: 38px; padding: 2px 4px; }
     .event-item.mini { font-size: 9px; padding: 1px 4px; }
 
-    /* Day view: horizontal scroll */
-    .day-view { overflow-x: auto; }
+    .day-view { overflow-x: auto; min-height: 500px; }
     .day-header { padding: 10px 12px; flex-wrap: wrap; gap: 8px; }
     .day-title { font-size: 16px; }
     .btn-primary.mini { padding: 8px 12px; font-size: 12px; }
-    .day-allday-row { min-width: 320px; }
+    .day-allday-row { min-width: 320px; min-height: 40px; }
     .allday-slot { display: none; }
-    .allday-cell { min-width: 260px; padding: 6px 8px; }
-    .day-grid { min-width: 320px; }
-    .hour-cell { min-width: 260px; min-height: 52px; padding: 4px 6px; }
+    .allday-cell { min-width: 260px; padding: 6px 8px; min-height: 35px; }
+    .day-grid { min-width: 320px; min-height: 450px; }
+    .hour-cell { min-width: 260px; min-height: 42px; padding: 4px 6px; }
     .event-item { font-size: 11px; padding: 3px 8px; }
 
-    /* Modal: full screen on mobile */
     .modal { align-items: flex-end; padding: 0; }
     .modal-dialog {
       width: 100%;
@@ -670,35 +1161,30 @@
     }
     .modal-body { padding: 16px; max-height: calc(90vh - 120px); }
     .form-row { grid-template-columns: 1fr; gap: 0; }
-    .form-control { font-size: 16px; padding: 12px; /* prevent zoom on iOS */ }
+    .form-control { font-size: 16px; padding: 12px; }
     textarea.form-control { font-size: 16px; }
     .modal-footer { padding: 12px 16px; flex-wrap: wrap; }
     .modal-footer button { flex: 1; min-height: 44px; justify-content: center; }
 
-    /* Photo previews: wrap */
     .photo-previews { display: flex; flex-wrap: wrap; gap: 6px; }
     .photo-preview { width: 60px; height: 60px; }
     .photo-preview img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; }
     .remove-photo { width: 24px; height: 24px; font-size: 16px; line-height: 1; }
 
-    /* Touch targets: min 44px */
     .calendar-day, .week-allday-cell, .hour-cell, .week-day-header.clickable,
     .allday-cell, .mini-date, .nav-btn, .nav-btn-icon,
     .view-btn, .toolbar-btn, .btn-primary, .btn-secondary, .btn-danger,
     .modal-close, .mini-nav-btn { min-height: 44px; min-width: 44px; }
 
-    /* Form labels stacked */
     .form-group label { font-size: 13px; margin-bottom: 4px; }
     .checkbox-label { font-size: 14px; }
 
-    /* Calendar nav compact */
     .calendar-header { height: auto; padding: 8px 12px; }
     .calendar-nav { gap: 8px; flex-wrap: wrap; }
     .current-month { font-size: 16px; margin-left: 0; }
     .nav-btn, .nav-btn-icon { min-height: 40px; }
   }
 
-  /* Extra small: < 480px */
   @media (max-width: 480px) {
     .calendar-toolbar { padding: 6px 8px; }
     .btn-primary { padding: 6px; min-width: 40px; }
@@ -711,10 +1197,13 @@
     .form-control { padding: 10px; }
   }
 
-  /* Landscape mobile */
   @media (max-width: 768px) and (orientation: landscape) {
     .modal-dialog { height: 80vh; max-height: 80vh; }
     .modal-body { max-height: calc(80vh - 100px); }
     .calendar-sidebar { top: 48px; height: calc(100vh - 48px); }
+  }
+
+  @media (max-width: 900px) {
+    .calendar-page { padding: 12px; }
   }
 </style>

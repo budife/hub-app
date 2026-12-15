@@ -9,7 +9,8 @@ function getUserId(c: Context) {
 async function listFeed(c: Context) {
   const limit = parseInt(c.req.query('limit') || '20');
   const offset = parseInt(c.req.query('offset') || '0');
-  const result = await feedPostsService.listFeed(limit, offset);
+  const userId = getUserId(c);
+  const result = await feedPostsService.listFeed(limit, offset, userId);
   return c.json(result);
 }
 
@@ -17,7 +18,8 @@ async function listByUser(c: Context) {
   const username = c.req.param('username');
   const limit = parseInt(c.req.query('limit') || '20');
   const offset = parseInt(c.req.query('offset') || '0');
-  const result = await feedPostsService.listByUser(username, limit, offset);
+  const userId = getUserId(c);
+  const result = await feedPostsService.listByUser(username, limit, offset, userId);
   if (!result) {
     return c.json(
       { error: { code: 'NOT_FOUND', message: 'User not found' } },
@@ -43,7 +45,15 @@ async function createPost(c: Context) {
   }
 
   const body = await c.req.json();
-  const { content, photos, placeId, placeMention, trackToCalendar } = body;
+  const { content, photos, placeId, placeMention, trackToCalendar, wallUserId, targetUserId } = body;
+
+  // Wall guard: users may only create posts in their own space.
+  if (targetUserId && targetUserId !== userId) {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Tidak bisa menulis di profil user lain' } }, 403);
+  }
+  if (wallUserId && wallUserId !== userId) {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Tidak bisa menulis di profil user lain' } }, 403);
+  }
 
   try {
     const post = await feedPostsService.createPost(userId, {
@@ -148,8 +158,8 @@ async function removeReaction(c: Context) {
   const emoji = c.req.param('emoji');
 
   try {
-    await feedPostsService.unreactToPost(userId, postId, emoji);
-    return c.json({ message: 'Reaction removed' });
+    const state = await feedPostsService.unreactToPost(userId, postId, emoji);
+    return c.json({ data: state });
   } catch (err: any) {
     const status = err.statusCode || 400;
     return c.json({ error: { message: err.message } }, status);
@@ -167,7 +177,7 @@ async function addReply(c: Context) {
 
   const postId = c.req.param('id');
   const body = await c.req.json();
-  const { content, photos } = body;
+  const { content, photos, parentId } = body;
 
   if (!content || typeof content !== 'string' || !content.trim()) {
     return c.json(
@@ -181,7 +191,8 @@ async function addReply(c: Context) {
       userId,
       postId,
       content.trim(),
-      photos || []
+      photos || [],
+      parentId || null
     );
     return c.json({ data: reply }, 201);
   } catch (err: any) {
@@ -195,6 +206,20 @@ async function getReplies(c: Context) {
   try {
     const replies = await feedPostsService.getReplies(postId);
     return c.json({ data: replies });
+  } catch (err: any) {
+    const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
+async function deleteReply(c: Context) {
+  const userId = getUserId(c);
+  if (!userId) return c.json({ error: { message: 'Auth required' } }, 401);
+  const postId = c.req.param('id');
+  const replyId = c.req.param('replyId');
+  try {
+    const result = await feedPostsService.deleteReply(userId, postId, replyId);
+    return c.json({ data: result });
   } catch (err: any) {
     const status = err.statusCode || 400;
     return c.json({ error: { message: err.message } }, status);
@@ -232,5 +257,6 @@ export default {
   removeReaction,
   addReply,
   getReplies,
+  deleteReply,
   getPhoto,
 };

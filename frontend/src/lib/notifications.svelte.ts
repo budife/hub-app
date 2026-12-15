@@ -80,6 +80,16 @@ export function notifText(n: NotificationItem): string {
       return `${who} membalas status kamu`;
     case 'mention':
       return `${who} menyebut kamu`;
+    case 'relationship_request':
+      return `${who} meminta untuk menjadi pasanganmu`;
+    case 'relationship_accepted':
+      return `Hubungan dengan ${who} kini aktif`;
+    case 'relationship_rejected':
+      return `Permintaan hubungan dari ${who} ditolak`;
+    case 'relationship_cancelled':
+      return `${who} membatalkan permintaan hubungan`;
+    case 'relationship_ended':
+      return `${who} berhenti dari status hubungan`;
     case 'post':
     default:
       return `${who} memposting`;

@@ -8,10 +8,10 @@
   --bg-white: var(--surface);
   --bg-light: var(--bg);
   --border-color: var(--border);
-  --border-strong: rgba(201, 160, 174, 0.48);
-  --shadow-sm: 0 2px 8px rgba(201, 24, 74, 0.06);
-  --shadow-md: 0 4px 16px rgba(201, 24, 74, 0.08);
-  --shadow-lg: 0 8px 24px rgba(201, 24, 74, 0.12);
+  --border-strong: rgba(var(--accent-rgb), 0.48);
+  --shadow-sm: 0 2px 8px rgba(var(--accent-rgb), 0.06);
+  --shadow-md: 0 4px 16px rgba(var(--accent-rgb), 0.08);
+  --shadow-lg: 0 8px 24px rgba(var(--accent-rgb), 0.12);
   --transition: all 0.2s ease;
   --border-radius: 12px;
   --border-radius-lg: 18px;
@@ -42,15 +42,15 @@
   -webkit-backdrop-filter: blur(var(--frost));
   border: 1px solid var(--border);
   border-radius: 16px;
-  box-shadow: 0 4px 16px rgba(201, 24, 74, 0.04);
+  box-shadow: 0 4px 16px rgba(var(--accent-rgb), 0.04);
   margin-bottom: 2rem;
 }
 
 .filter-btn {
   font-size: 0.85rem;
   font-weight: 500;
-  padding: 0.45rem 0.9rem;
-  border-radius: 8px;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
   background: transparent;
   border: 1px solid var(--border);
   color: var(--text-muted);
@@ -68,10 +68,10 @@
 .search-input {
   flex: 1;
   min-width: 180px;
-  padding: 0.5rem 0.85rem;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface-solid);
+  padding: 0.6rem 1rem;
+  border-radius: 12px;
+  border: none;
+  background: var(--accent-bg);
   color: var(--text);
   font-size: 0.85rem;
   transition: var(--transition);
@@ -79,8 +79,7 @@
 
 .search-input:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(201, 24, 74, 0.12);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.22);
   background: #fff;
 }
 
@@ -147,7 +146,7 @@
   padding: 1.4rem;
   cursor: pointer;
   transition: var(--transition);
-  box-shadow: 0 8px 24px rgba(201, 24, 74, 0.06);
+  box-shadow: 0 8px 24px rgba(var(--accent-rgb), 0.06);
   backdrop-filter: blur(var(--frost));
   -webkit-backdrop-filter: blur(var(--frost));
 }
@@ -155,7 +154,7 @@
 .timeline-content:hover {
   transform: translateY(-2px);
   border-color: var(--border-strong);
-  box-shadow: 0 12px 32px rgba(201, 24, 74, 0.12);
+  box-shadow: 0 12px 32px rgba(var(--accent-rgb), 0.12);
 }
 
 .event-date {
@@ -184,7 +183,7 @@
   padding: 0.2rem 0.6rem;
   border-radius: 999px;
   font-size: 0.75rem;
-  background: rgba(201, 160, 174, 0.14);
+  background: rgba(var(--accent-rgb), 0.14);
   color: var(--accent);
   font-weight: 600;
   border: 1px solid var(--border);
@@ -235,7 +234,7 @@
   max-height: 80vh;
   overflow-y: auto;
   position: relative;
-  box-shadow: 0 16px 40px rgba(201, 24, 74, 0.16);
+  box-shadow: 0 16px 40px rgba(var(--accent-rgb), 0.16);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }

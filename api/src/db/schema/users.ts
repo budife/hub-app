@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, boolean, timestamp } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, boolean, timestamp, date } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -9,12 +9,19 @@ export const users = pgTable('users', {
   passwordHash: varchar('password_hash', { length: 255 }).notNull(),
   role: varchar('role', { length: 20 }).notNull().default('member'),
   avatarUrl: text('avatar_url'),
+  coverUrl: text('cover_url'),
+  coverColor: varchar('cover_color', { length: 20 }),
   isActive: boolean('is_active').notNull().default(true),
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
   oauthEnabled: boolean('oauth_enabled').default(false).notNull(),
-  approvalStatus: varchar('approval_status', { length: 20 }).default('approved').notNull(),
+  approvalStatus: varchar('approval_status', { length: 20 }).default('pending').notNull(),
   resetToken: varchar('reset_token', { length: 255 }),
   resetTokenExpiry: timestamp('reset_token_expiry', { withTimezone: true }),
+  relationshipStatus: varchar('relationship_status', { length: 20 }).notNull().default('none'),
+  partnerUserId: uuid('partner_user_id').references(() => users.id, { onDelete: 'set null' }),
+  partnerSince: date('partner_since'),
+  partnerRequestType: varchar('partner_request_type', { length: 20 }),
+  partnerRequestSince: date('partner_request_since'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

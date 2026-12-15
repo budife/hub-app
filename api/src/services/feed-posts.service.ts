@@ -4,6 +4,7 @@ import feedRepliesRepo from '../repositories/feed-replies.repository';
 import postsRepo from '../repositories/posts.repository';
 import usersRepo from '../repositories/users.repository';
 import { notifyPostCreated, notifyReply, notifyLike } from './notifications.service';
+import { avatarRef } from '../utils/media';
 
 const ALLOWED_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '😡'];
 
@@ -17,17 +18,20 @@ function photoUrl(kind: PhotoKind, id: string, index: number) {
  * Replace inline base64 data URLs with lightweight photo URLs so feed
  * payloads stay small. Non data-URL entries are returned untouched.
  */
-function toPhotoRefs<T extends { id: string; photos?: any }>(
+function toPhotoRefs<T extends { id: string; photos?: any; avatarUrl?: any; userId?: string }>(
   kind: PhotoKind,
   row: T
 ): T {
   const photos = row.photos;
-  if (!Array.isArray(photos) || photos.length === 0) return row;
+  const nextPhotos = Array.isArray(photos) && photos.length > 0
+    ? photos.map((p, i) => (typeof p === 'string' && p.startsWith('data:') ? photoUrl(kind, row.id, i) : p))
+    : photos;
+  const nextAvatar = 'avatarUrl' in row ? avatarRef(row.userId as string | undefined, row.avatarUrl as string | null | undefined) : row.avatarUrl;
+  if (nextPhotos === photos && nextAvatar === row.avatarUrl) return row;
   return {
     ...row,
-    photos: photos.map((p, i) =>
-      typeof p === 'string' && p.startsWith('data:') ? photoUrl(kind, row.id, i) : p
-    ),
+    ...(Array.isArray(photos) && photos.length > 0 ? { photos: nextPhotos } : {}),
+    ...('avatarUrl' in row ? { avatarUrl: nextAvatar as any } : {}),
   };
 }
 
@@ -56,11 +60,7 @@ function validatePhotos(photos: any[]) {
     (err as any).statusCode = 400;
     throw err;
   }
-  if (photos.length > 5) {
-    const err = new Error('Max 5 photos per post');
-    (err as any).statusCode = 400;
-    throw err;
-  }
+  // No hard cap on photo count: users may attach as many as they like.
 }
 
 export async function createPost(
@@ -90,15 +90,13 @@ export async function createPost(
     console.error('notify post failed:', err);
   }
 
-  // If trackToCalendar, auto-create moment
+  // If trackToCalendar, mirror the post into the calendar.
   if (post.trackToCalendar) {
-    // Auto-create moment in calendar
-    // For now, mock — in production, inject momentService
-    console.log(`Auto-track: creating moment for post ${post.id}, place_id=${post.placeId}`);
-    // await momentService.createFromPost(post);
+    const { syncPostToCalendar } = await import('./posts.service');
+    await syncPostToCalendar(userId, post, 'create');
   }
 
-  return post;
+  return toPhotoRefs('post', post as any);
 }
 
 export async function getPost(postId: string) {
@@ -109,41 +107,82 @@ export async function getPost(postId: string) {
     throw err;
   }
 
-  // Aggregate reactions
-  const reactions = await postReactionsRepo.findByPost(postId);
+  // Aggregate reactions — one reaction per user, so count distinct users.
+  const rows = await postReactionsRepo.findByPost(postId);
   const reactionCounts: Record<string, number> = {};
   ALLOWED_EMOJIS.forEach((emoji) => {
-    reactionCounts[emoji] = reactions.filter((r) => r.emoji === emoji).length;
+    reactionCounts[emoji] = 0;
   });
+  const seenUsers = new Set<string>();
+  for (const r of rows) {
+    if (seenUsers.has(r.userId)) continue; // tolerate legacy dupes
+    seenUsers.add(r.userId);
+    if (reactionCounts[r.emoji] !== undefined) reactionCounts[r.emoji] += 1;
+  }
+
+  const replyCounts = await feedRepliesRepo.countByPostIds([postId]);
 
   return {
     ...toPhotoRefs('post', post),
     reactionCounts,
+    totalReactions: seenUsers.size,
+    replyCount: replyCounts[postId] || 0,
   };
 }
 
-async function decorateRows(rows: any[]) {
+async function decorateRows(rows: any[], currentUserId?: string) {
   // Batch-fetch reactions for all posts in a single query (avoids N+1)
   const postIds = rows.map((p) => p.id);
   const allReactions = await postReactionsRepo.findByPostIds(postIds);
 
   const reactions: Record<string, Record<string, number>> = {};
+  const totals: Record<string, number> = {};
+  const userReactions: Record<string, string[]> = {};
+  const seen = new Set<string>();
+
   for (const post of rows) {
     reactions[post.id] = {};
+    totals[post.id] = 0;
+    userReactions[post.id] = [];
     ALLOWED_EMOJIS.forEach((emoji) => {
       reactions[post.id][emoji] = 0;
     });
   }
+
   for (const r of allReactions) {
-    if (reactions[r.postId] && reactions[r.postId][r.emoji] !== undefined) {
+    // One reaction per user per post: ignore any legacy duplicate rows.
+    const key = `${r.postId}:${r.userId}`;
+    if (seen.has(key)) continue;
+    if (!reactions[r.postId]) continue;
+    seen.add(key);
+    totals[r.postId] += 1;
+    if (reactions[r.postId][r.emoji] !== undefined) {
       reactions[r.postId][r.emoji] += 1;
+    }
+    if (currentUserId && r.userId === currentUserId) {
+      userReactions[r.postId].push(r.emoji);
     }
   }
 
-  return { posts: rows.map((p) => toPhotoRefs('post', p)), reactions };
+  // Reply totals so the comment-count label is correct on first render.
+  const replyCounts = await feedRepliesRepo.countByPostIds(postIds);
+
+  return {
+    posts: rows.map((p) => ({
+      ...toPhotoRefs('post', p),
+      replyCount: replyCounts[p.id] || 0,
+    })),
+    reactions,
+    totals,
+    userReactions,
+  };
 }
 
-export async function listFeed(limit: number = 20, offset: number = 0) {
+export async function listFeed(
+  limit: number = 20,
+  offset: number = 0,
+  currentUserId?: string
+) {
   const paginatedLimit = Math.min(Math.max(limit, 1), 100);
   const paginatedOffset = Math.max(offset, 0);
 
@@ -152,11 +191,16 @@ export async function listFeed(limit: number = 20, offset: number = 0) {
     paginatedOffset
   );
 
-  const { posts, reactions } = await decorateRows(rows);
+  const { posts, reactions, totals, userReactions } = await decorateRows(
+    rows,
+    currentUserId
+  );
 
   return {
     posts,
     reactions,
+    totals,
+    userReactions,
     pagination: {
       limit: paginatedLimit,
       offset: paginatedOffset,
@@ -165,7 +209,12 @@ export async function listFeed(limit: number = 20, offset: number = 0) {
   };
 }
 
-export async function listByUser(username: string, limit: number = 20, offset: number = 0) {
+export async function listByUser(
+  username: string,
+  limit: number = 20,
+  offset: number = 0,
+  currentUserId?: string
+) {
   const user = await usersRepo.findByUsername(username);
   if (!user) return null;
 
@@ -174,11 +223,13 @@ export async function listByUser(username: string, limit: number = 20, offset: n
 
   const { rows, count } = await feedPostsRepo.findByUser(user.id, paginatedLimit, paginatedOffset);
 
-  const { posts, reactions } = await decorateRows(rows);
+  const { posts, reactions, totals, userReactions } = await decorateRows(rows, currentUserId);
 
   return {
     posts,
     reactions,
+    totals,
+    userReactions,
     pagination: {
       limit: paginatedLimit,
       offset: paginatedOffset,
@@ -219,6 +270,31 @@ export async function deletePost(userId: string, postId: string) {
   }
 }
 
+/**
+ * Reaction state for one post, counted by unique user (one reaction per user).
+ * `total` is the number of distinct users who reacted, never a blind +/-1.
+ */
+export async function reactionState(postId: string, userId?: string) {
+  const rows = await postReactionsRepo.findByPost(postId);
+
+  const counts: Record<string, number> = {};
+  const userReactions: string[] = [];
+  const seenUsers = new Set<string>();
+
+  for (const row of rows) {
+    if (seenUsers.has(row.userId)) continue; // safety: tolerate legacy dupes
+    seenUsers.add(row.userId);
+    counts[row.emoji] = (counts[row.emoji] || 0) + 1;
+    if (userId && row.userId === userId) userReactions.push(row.emoji);
+  }
+
+  return {
+    counts,
+    userReactions,
+    total: seenUsers.size,
+  };
+}
+
 export async function reactToPost(
   userId: string,
   postId: string,
@@ -240,19 +316,23 @@ export async function reactToPost(
     throw err;
   }
 
-  const reaction = await postReactionsRepo.addReaction(
+  // Toggle: insert, replace the existing emoji, or delete on same emoji.
+  const { action } = await postReactionsRepo.toggleReaction(
     postId,
     userId,
     emoji
   );
 
-  try {
-    await notifyLike(userId, post);
-  } catch (err) {
-    console.error('notify like failed:', err);
+  if (action === 'added') {
+    try {
+      await notifyLike(userId, post);
+    } catch (err) {
+      console.error('notify like failed:', err);
+    }
   }
 
-  return reaction;
+  const state = await reactionState(postId, userId);
+  return { action, emoji, ...state };
 }
 
 export async function unreactToPost(
@@ -269,13 +349,17 @@ export async function unreactToPost(
   }
 
   await postReactionsRepo.removeReaction(postId, userId, emoji);
+
+  const state = await reactionState(postId, userId);
+  return { action: 'removed' as const, emoji, ...state };
 }
 
 export async function addReply(
   userId: string,
   postId: string,
   content: string,
-  photos: string[] = []
+  photos: string[] = [],
+  parentId: string | null = null
 ) {
   validateContent(content);
 
@@ -287,7 +371,21 @@ export async function addReply(
     throw err;
   }
 
-  const reply = await feedRepliesRepo.create(postId, userId, content, photos);
+  // Verify the parent reply (if any) belongs to the same post, then flatten
+  // the thread so replies never nest deeper than 2 levels (Facebook-style):
+  // a reply to a Level-2 reply is stored under the Level-1 root instead.
+  let resolvedParentId: string | null = parentId;
+  if (parentId) {
+    const parent = await feedRepliesRepo.findById(parentId);
+    if (!parent || parent.postId !== postId) {
+      const err = new Error('Parent reply not found');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+    resolvedParentId = parent.parentId ?? parentId;
+  }
+
+  const reply = await feedRepliesRepo.create(postId, userId, content, photos, resolvedParentId);
   if (reply) {
     try {
       await notifyReply(userId, post, content, reply.id);
@@ -295,7 +393,9 @@ export async function addReply(
       console.error('notify reply failed:', err);
     }
   }
-  return reply;
+  // Return the same shape the list endpoint uses (photo refs, avatar ref)
+  // so the client can append it directly without a refetch.
+  return reply ? toPhotoRefs('reply', reply as any) : reply;
 }
 
 export async function getReplies(postId: string) {
@@ -309,6 +409,23 @@ export async function getReplies(postId: string) {
 
   const replies = await feedRepliesRepo.findByPostId(postId);
   return replies.map((r) => toPhotoRefs('reply', r));
+}
+
+/** Delete a reply. Only the reply author may delete it. */
+export async function deleteReply(userId: string, postId: string, replyId: string) {
+  const reply = await feedRepliesRepo.findById(replyId);
+  if (!reply || reply.postId !== postId) {
+    const err = new Error('Reply not found');
+    (err as any).statusCode = 404;
+    throw err;
+  }
+  if (reply.userId !== userId) {
+    const err = new Error('Not allowed');
+    (err as any).statusCode = 403;
+    throw err;
+  }
+  await feedRepliesRepo.deleteById(replyId);
+  return { id: replyId, postId };
 }
 
 function parseDataUrl(dataUrl: string) {
@@ -345,7 +462,9 @@ export default {
   deletePost,
   reactToPost,
   unreactToPost,
+  reactionState,
   addReply,
   getReplies,
+  deleteReply,
   getPhotoBytes,
 };

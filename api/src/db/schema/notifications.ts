@@ -11,6 +11,7 @@ export const notifications = pgTable('notifications', {
   type: varchar('type', { length: 20 }).notNull(),
   postId: uuid('post_id'),
   replyId: uuid('reply_id'),
+  partnerUserId: uuid('partner_user_id').references(() => users.id, { onDelete: 'set null' }),
   readAt: timestamp('read_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });

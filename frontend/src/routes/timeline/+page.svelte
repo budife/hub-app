@@ -22,10 +22,12 @@
       const res = await fetch('/api/posts?limit=500', { credentials: 'include' });
       if (res.ok) {
         const json = await res.json();
-        items = (json.data || []).map((p: any) => ({
-          id: p.id, date: p.date_key || p.dateKey, title: p.title,
-          description: p.content || '', time: p.time || null, location: p.location || '',
-        }));
+        items = (json.data || [])
+          .filter((p: any) => p.date_key || p.dateKey)
+          .map((p: any) => ({
+            id: p.id, date: p.date_key || p.dateKey, title: p.title,
+            description: p.content || '', time: p.time || null, location: p.location || '',
+          }));
       }
     } finally { loading = false; }
   }
@@ -50,7 +52,7 @@
       (i.description || '').toLowerCase().includes(needle) ||
       (i.location || '').toLowerCase().includes(needle)
     );
-    return out.sort((a, b) => b.date.localeCompare(a.date));
+    return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   });
 </script>
 

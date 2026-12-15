@@ -1,12 +1,14 @@
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { eq } from 'drizzle-orm';
+import relationshipsService from './relationships.service';
 import usersRepo from '../repositories/users.repository';
 import refreshTokensRepo from '../repositories/refresh-tokens.repository';
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken, hashToken } from '../utils/tokens';
 import { db } from '../db/drizzle';
 import { users } from '../db/schema/users';
 import config from '../config/env';
+import { avatarRef, coverRef } from '../utils/media';
 
 interface User {
   id: string;
@@ -45,8 +47,26 @@ export async function login(username: string, password: string): Promise<LoginRe
     throw err;
   }
 
+  // Approval gate: only 'active' (or legacy 'approved') accounts may log in.
+  // Checked before password so blocked accounts get a clear reason.
+  const approval = (user.approval_status || 'approved').toLowerCase();
+  if (approval !== 'active' && approval !== 'approved') {
+    const message =
+      approval === 'pending'
+        ? 'Akun Anda masih menunggu persetujuan admin'
+        : approval === 'rejected'
+          ? 'Pendaftaran akun Anda ditolak oleh admin'
+          : approval === 'banned'
+            ? 'Akun Anda telah diblokir oleh admin'
+            : 'Akun Anda belum dapat digunakan';
+    const err = new Error(message);
+    (err as any).statusCode = 403;
+    (err as any).code = 'ACCOUNT_NOT_APPROVED';
+    throw err;
+  }
+
   if (!user.is_active) {
-    const err = new Error('Account is deactivated');
+    const err = new Error('Akun Anda telah dinonaktifkan');
     (err as any).statusCode = 403;
     throw err;
   }
@@ -187,6 +207,22 @@ export async function getMe(userId: string) {
     (err as any).statusCode = 404;
     throw err;
   }
+  // Approval gate: blocked accounts cannot read their own profile/session.
+  const approval = (user.approval_status || 'approved').toLowerCase();
+  if (approval !== 'active' && approval !== 'approved') {
+    const message =
+      approval === 'pending'
+        ? 'Akun Anda masih menunggu persetujuan admin'
+        : approval === 'rejected'
+          ? 'Pendaftaran akun Anda ditolak oleh admin'
+          : approval === 'banned'
+            ? 'Akun Anda telah diblokir oleh admin'
+            : 'Akun Anda belum dapat digunakan';
+    const err = new Error(message);
+    (err as any).statusCode = 403;
+    (err as any).code = 'ACCOUNT_NOT_APPROVED';
+    throw err;
+  }
   // Never expose password_hash to the client
   const base = {
     id: user.id,
@@ -195,11 +231,36 @@ export async function getMe(userId: string) {
     email: user.email,
     bio: user.bio,
     role: user.role,
-    avatarUrl: user.avatar_url,
+    avatarUrl: avatarRef(user.id, user.avatar_url),
+    coverUrl: coverRef(user.id, user.cover_url),
+    coverColor: user.cover_color,
+    relationshipStatus: user.relationship_status || 'none',
+    partnerUserId: user.partner_user_id ?? null,
+    partnerSince: user.partner_since ?? null,
+    partnerRequestType: user.partner_request_type ?? null,
+    partnerRequestSince: user.partner_request_since ?? null,
+    partnerUsername: null as string | null,
+    partnerDisplayName: null as string | null,
+    partnerAvatarUrl: null as string | null,
     isActive: user.is_active,
     lastLoginAt: user.last_login_at,
     createdAt: user.created_at,
+    approvalStatus: user.approval_status,
   };
+  // Partner display info for /me (confirmed partner only).
+  const partnerIdForMe = user.relationship_status === 'pending_partner'
+    ? user.partner_request_type && user.partner_user_id ? user.partner_user_id : null
+    : user.partner_user_id;
+  if (partnerIdForMe) {
+    try {
+      const partner = await usersRepo.findById(partnerIdForMe);
+      if (partner) {
+        (base as any).partnerUsername = partner.username;
+        (base as any).partnerDisplayName = partner.display_name;
+        (base as any).partnerAvatarUrl = partner.avatar_url ? avatarRef(partner.id, partner.avatar_url) : null;
+      }
+    } catch {}
+  }
   if (user.role === 'admin') {
     const userApprovalsRepo = await import('../repositories/user-approvals.repository');
     const pending = await userApprovalsRepo.default.findPending();
@@ -210,9 +271,18 @@ export async function getMe(userId: string) {
 
 export async function updateProfile(
   userId: string,
-  input: { displayName?: string; email?: string | null; bio?: string | null; avatarUrl?: string | null }
+  input: { displayName?: string; email?: string | null; bio?: string | null; avatarUrl?: string | null; coverUrl?: string | null; coverColor?: string | null; relationshipStatus?: string; partnerUserId?: string | null; partnerSince?: string | null }
 ) {
-  const patch: { displayName?: string; email?: string | null; bio?: string | null; avatarUrl?: string | null } = {};
+  const patch: { displayName?: string; email?: string | null; bio?: string | null; avatarUrl?: string | null; coverUrl?: string | null; coverColor?: string | null } = {};
+
+  if (input.relationshipStatus !== undefined) {
+    const rel = await relationshipsService.setRelationship(userId, {
+      status: input.relationshipStatus,
+      partnerUserId: input.partnerUserId,
+      partnerSince: input.partnerSince,
+    });
+    return getMe(userId);
+  }
 
   if (input.displayName !== undefined) {
     const displayName = input.displayName.trim();
@@ -263,11 +333,48 @@ export async function updateProfile(
     patch.avatarUrl = avatarUrl;
   }
 
+  if (input.coverUrl !== undefined) {
+    const coverUrl = input.coverUrl?.trim() || null;
+    const isDataUrl = coverUrl?.startsWith('data:image/');
+    if (coverUrl && !isDataUrl && (coverUrl.length > 500 || !/^https?:\/\/\S+$/i.test(coverUrl))) {
+      const err = new Error('Cover URL must be a valid http(s) URL or image data URL');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+    if (isDataUrl && coverUrl.length > 400_000) {
+      const err = new Error('Cover image too large');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+    patch.coverUrl = coverUrl;
+  }
+
+  if (input.coverColor !== undefined) {
+    const coverColor = input.coverColor?.trim() || null;
+    if (coverColor && !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(coverColor)) {
+      const err = new Error('Cover color must be a hex color like #2563eb');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+    patch.coverColor = coverColor;
+  }
+
   await usersRepo.updateProfile(userId, patch);
   return getMe(userId);
 }
 
-export async function register(username: string, password: string, displayName?: string) {
+export async function register(username: string, password: string, displayName?: string, email?: string) {
+  if (!email || !email.includes('@')) {
+    const err = new Error('Email is required');
+    (err as any).statusCode = 400;
+    throw err;
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    const err = new Error('Invalid email');
+    (err as any).statusCode = 400;
+    throw err;
+  }
   if (!username || username.length < 3 || username.length > 50) {
     const err = new Error('Username must be 3-50 characters');
     (err as any).statusCode = 400;
@@ -293,14 +400,22 @@ export async function register(username: string, password: string, displayName?:
       (err as any).statusCode = 409;
       throw err;
     }
+    const existingEmail = await db.select({ id: users.id }).from(users).where(eq(users.email, normalizedEmail)).limit(1);
+    if (existingEmail[0]) {
+      const err = new Error('Email is already registered');
+      (err as any).statusCode = 409;
+      throw err;
+    }
 
     const inserted = await db
       .insert(users)
-      .values({ username, displayName: displayName || username, role: 'member', passwordHash })
+      .values({ username, displayName: displayName || username, role: 'member', passwordHash, email: normalizedEmail, approvalStatus: 'pending' })
       .returning({ id: users.id, username: users.username, displayName: users.displayName, role: users.role });
 
     const created = inserted[0];
-    return { id: created.id, username: created.username, displayName: created.displayName, role: created.role };
+    const { default: userApprovalsRepo } = await import('../repositories/user-approvals.repository');
+    await userApprovalsRepo.create(created.id, `local:${created.id}`, normalizedEmail);
+    return { id: created.id, username: created.username, displayName: created.displayName, role: created.role, approvalStatus: 'pending' };
   } catch (err: any) {
     if (err?.code === '23505') {
       const dup = new Error('Username is already taken');
