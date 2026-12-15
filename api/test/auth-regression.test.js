@@ -15,7 +15,7 @@ async function post(path, body) {
 test('admin login returns tokens and user profile', async () => {
   const result = await post('/auth/login', {
     username: 'budd',
-    password: 'dev-not-a-real-secret',
+    password: process.env.API_TEST_ADMIN_PASSWORD || 'dev-not-a-real-secret',
   });
   assert.equal(result.status, 200);
   assert.equal(result.body.user.username, 'budd');

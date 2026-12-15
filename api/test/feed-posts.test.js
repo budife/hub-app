@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const BASE_URL = process.env.HUB_TEST_BASE_URL || 'http://localhost:3001/api';
-const ADMIN_USER = { username: 'budd', password: 'dev-not-a-real-secret' };
+const ADMIN_USER = { username: 'budd', password: process.env.API_TEST_ADMIN_PASSWORD || 'dev-not-a-real-secret' };
 
 let adminToken = '';
 
