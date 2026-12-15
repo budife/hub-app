@@ -9,7 +9,7 @@ const authPages = ['/login', '/register', '/forgot-password', '/reset-password',
 const fullscreenRoutes = ['/calendar', '/timeline', '/review', '/map', '/profile'];
 const staticTopLevel = [
   'login', 'register', 'feed', 'profile', 'settings', 'calendar', 'timeline',
-  'review', 'map', 'scrap-book', 'forgot-password',
+  'review', 'map', 'scrap-book', 'collection', 'forgot-password',
   'reset-password', 'invite', 'pending', 'admin', 'api', 'landing',
 ];
 
