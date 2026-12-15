@@ -23,3 +23,6 @@ build/
 
 # OS
 .DS_Store
+
+# Debug artifacts (session cookies - never commit)
+frontend/cookies*.txt
