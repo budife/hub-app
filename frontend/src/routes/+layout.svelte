@@ -103,7 +103,6 @@ import { goto } from '$app/navigation';
     { href: '/review', label: 'Review', icon: 'M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17l-5.3 2.6 1-5.8L3.5 9.7l5.9-.9z' },
     { href: '/map', label: 'Journey', icon: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14' },
     { href: '/scrap-book', label: 'Scrap Book Digital', icon: 'M6 4h12v17l-6-3.5L6 21z' },
-    { href: 'https://hub.budd.my.id/Happy-Valentine-2026/', label: 'Valentine 2026', icon: 'M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z' },
   ];
 
   function isActive(link: { href: string }): boolean {

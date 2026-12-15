@@ -20,8 +20,6 @@ Application dashboard monitoring status repository Git dan domain di Maple VPS.
 api/                      # Backend API (Express + Drizzle)
 frontend/                 # SvelteKit Hub App
 apps/
-  Happy-Valentine-2026/   # Static app, served by separate valentine-static container (not part of hub build)
-# Mini Projects tab hanya berisi link eksternal ke app statis di atas.
 assets/                   # CSS for main frontend
 storage/                  # Storage
 data/                     # SQL data
