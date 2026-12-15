@@ -49,7 +49,6 @@ import { goto } from '$app/navigation';
   });
 
   let isFullBleed = $derived(data.isFullBleed);
-  let isMiniProject = $derived(page.url.pathname.startsWith('/mini-projects/') && page.url.pathname !== '/mini-projects');
   let showNav = $derived(Boolean(user) && !(data as any).isAuthPage);
 
   onMount(() => {
@@ -103,8 +102,8 @@ import { goto } from '$app/navigation';
     { href: '/timeline', label: 'Timeline', icon: 'M12 8v4l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z' },
     { href: '/review', label: 'Review', icon: 'M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17l-5.3 2.6 1-5.8L3.5 9.7l5.9-.9z' },
     { href: '/map', label: 'Journey', icon: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14' },
-    { href: '/mini-projects', label: 'Mini Projects', icon: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' },
     { href: '/scrap-book', label: 'Scrap Book Digital', icon: 'M6 4h12v17l-6-3.5L6 21z' },
+    { href: 'https://hub.budd.my.id/Happy-Valentine-2026/', label: 'Valentine 2026', icon: 'M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z' },
   ];
 
   function isActive(link: { href: string }): boolean {
@@ -187,7 +186,7 @@ async function respondRelationship(n: any, action: 'accept' | 'reject') {
 
     <div class="links">
       {#each links as l}
-        <a href={l.href} class:active={isActive(l)} aria-label={l.label} title={l.label}>
+        <a href={l.href} class:active={isActive(l)} aria-label={l.label} title={l.label} target={l.href.startsWith('http') ? '_blank' : undefined} rel={l.href.startsWith('http') ? 'noopener' : undefined}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={l.icon} /></svg>
           <span class="link-label">{l.label}</span>
         </a>
@@ -317,7 +316,7 @@ async function respondRelationship(n: any, action: 'accept' | 'reject') {
   </nav>
   {/if}
 
-  <main class:full-screen={isFullBleed} class:mini-project={isMiniProject} class:landing-mode={!showNav} class:content-container={!isFullBleed && !isMiniProject && showNav}>
+  <main class:full-screen={isFullBleed} class:landing-mode={!showNav} class:content-container={!isFullBleed && showNav}>
     {@render children()}
   </main>
 
@@ -719,36 +718,10 @@ async function respondRelationship(n: any, action: 'accept' | 'reject') {
     box-sizing: border-box;
   }
 
-  main.mini-project {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    padding: 0;
-    box-sizing: border-box;
-  }
-
   main.landing-mode {
     flex: 1;
     padding: 0;
     box-sizing: border-box;
-  }
-
-  /* Mini Projects Nav */
-  .mini-projects-nav {
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-    padding: 0.5rem 1.25rem;
-    z-index: 99;
-  }
-
-  .mini-projects-container {
-    max-width: 1100px;
-    margin: 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    flex-wrap: wrap;
   }
 
   /* Notifications */

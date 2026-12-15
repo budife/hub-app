@@ -6,10 +6,10 @@ const publicRoutes = ['/', '/login', '/register', '/forgot-password', '/reset-pa
 
 // Halaman auth memakai layout guest (tanpa navbar, full-bleed).
 const authPages = ['/login', '/register', '/forgot-password', '/reset-password', '/landing'];
-const fullscreenRoutes = ['/calendar', '/timeline', '/review', '/map', '/profile', '/mini-projects'];
+const fullscreenRoutes = ['/calendar', '/timeline', '/review', '/map', '/profile'];
 const staticTopLevel = [
   'login', 'register', 'feed', 'profile', 'settings', 'calendar', 'timeline',
-  'review', 'map', 'mini-projects', 'scrap-book', 'forgot-password',
+  'review', 'map', 'scrap-book', 'forgot-password',
   'reset-password', 'invite', 'pending', 'admin', 'api', 'landing',
 ];
 
@@ -58,7 +58,7 @@ export const load: LayoutServerLoad = async (event) => {
   }
 
   // Every route except public auth/landing is protected: /feed, /review,
-  // /map, /mini-projects, /settings, /pending and /<username> included.
+  // /map, /settings, /pending and /<username> included.
   if (!user && !blockedMessage && !isPublic(url.pathname)) {
     redirect(302, `/login?redirect=${encodeURIComponent(url.pathname + url.search)}`);
   }
@@ -68,7 +68,6 @@ export const load: LayoutServerLoad = async (event) => {
     isAuthPage: isAuthPage(url.pathname),
     isFullBleed:
       fullscreenRoutes.some((r) => url.pathname === r || url.pathname.startsWith(r + '/')) ||
-      url.pathname === '/mini-projects' ||
       isUsernamePath(url.pathname),
   };
 };
