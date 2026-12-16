@@ -42,12 +42,15 @@ services:
       DB_NAME: hub
       DB_USER: hub_user
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
-      FRONTEND_URL: https://hub.budd.my.id
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3090}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       JWT_ACCESS_EXPIRY: 900
       JWT_REFRESH_EXPIRY: 604800
       STORAGE_ROOT: /app/uploads
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-change-me-local}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-}
     networks:
       - default
       - proxy

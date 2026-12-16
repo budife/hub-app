@@ -1,25 +1,22 @@
 # Status Feed Feature Design
 
-**Goal:** Add Facebook-style home feed with unified posts (status updates + calendar moments), auto-track to calendar with toggle, reactions/comments, place mentions (@PlaceName).
+**Goal:** Facebook-style home feed with unified posts (status updates + calendar moments), auto-track to calendar with toggle, reactions, replies, place mentions, notifications.
 
-**Architecture:** Separate `feed_posts` table for status posts (simple: text + photos). Unified home feed aggregates both feed_posts + moments by `createdAt` descending. Calendar view remains filtered by `dateKey`. Place mentions auto-parsed to links + auto-create place_visits if tracked.
+**Architecture:** Separate `feed_posts` table for status posts (text + photos). Unified home feed aggregates `feed_posts` + `moments` by `createdAt` descending. Calendar view filters by `dateKey`. Place mentions are stored as raw text (`place_mention`) — no `places` table exists.
 
-**Tech Stack:** SvelteKit 5 + Hono + PostgreSQL 16 + Drizzle ORM
-
-**Spec:** This document
+**Tech Stack:** SvelteKit 5 (runes) + Hono + PostgreSQL 16 + Drizzle ORM
 
 ---
 
 ## Product Requirements
 
 ### Users
-- **Members**: Create status posts, like/react, comment, see unified feed
-- **Admins**: Manage approvals, see all feeds
-- **Public**: Landing page (login link only)
+- **Members**: Create status posts, react, reply, see unified feed
+- **Admins**: Manage approvals, users, posts
+- **Public**: Landing page (login link only), public profile `/<username>`
 
 ### Non-Goals
-- Comments threading; flat replies only
-- Notifications
+- Comment threading; flat replies only
 - Share/repost
 - Stories/ephemeral content
 
@@ -30,227 +27,178 @@
 
 ---
 
-## Database Schema Changes
+## Database Schema (actual)
 
-### New Tables
+### `feed_posts`
+```
+id: uuid PK
+user_id: uuid NOT NULL (→ users)
+content: text NOT NULL
+photos: jsonb NOT NULL DEFAULT '[]'
+place_id: uuid nullable
+place_mention: text nullable
+track_to_calendar: boolean NOT NULL DEFAULT true
+deleted_at: timestamptz nullable (soft delete)
+deleted_by: uuid nullable
+created_at: timestamptz NOT NULL DEFAULT now()
+updated_at: timestamptz NOT NULL DEFAULT now()
+```
+No visibility column — the API requires authentication before serving the feed.
 
-#### `feed_posts`
+### `feed_replies`
 ```
-id: uuid (PK)
-user_id: uuid (FK → users, NOT NULL)
-content: text (NOT NULL, 1-500 chars)
-created_at: timestamp (default now())
-updated_at: timestamp (default now())
-deleted_at: timestamp (nullable, soft delete)
-deleted_by: uuid (FK → users, nullable)
-track_to_calendar: boolean (default true)
-place_id: uuid (FK → places, nullable, @PlaceName mention)
-place_mention: text (nullable, raw @PlaceName text parsed from content)
-photos: jsonb (array of {url, caption}, max 5)
+id: uuid PK
+post_id: uuid NOT NULL (→ feed_posts)
+user_id: uuid NOT NULL (→ users)
+content: text NOT NULL
+created_at, updated_at
 ```
-**Visibility:** Auth-only (members only). No visibility column — API checks `authenticated` before serving.
+Flat replies only, no threading.
 
-#### `post_reactions`
+### `post_reactions`
 ```
-id: uuid (PK)
-post_id: uuid (FK → feed_posts, NOT NULL)
-user_id: uuid (FK → users, NOT NULL)
-emoji: varchar(10) (👍 ❤️ 😂 😮 😢 😡, NOT NULL)
-created_at: timestamp (default now())
-UNIQUE(post_id, user_id, emoji) — user can react with each emoji once per post
-```
-
-#### `user_approvals`
-```
-id: uuid (PK)
-user_id: uuid (FK → users, NOT NULL)
-oauth_id: varchar (Google OAuth sub, NOT NULL UNIQUE)
-oauth_email: varchar (NOT NULL)
-status: enum ('pending', 'approved', 'rejected') (default 'pending')
-requested_at: timestamp (default now())
-approved_by: uuid (FK → users, nullable, admin who approved)
-approved_at: timestamp (nullable)
-rejection_reason: text (nullable)
+id: uuid PK
+post_id: uuid NOT NULL (→ feed_posts)
+user_id: uuid NOT NULL (→ users)
+emoji: varchar(10) NOT NULL
+created_at
+UNIQUE(post_id, user_id) — one reaction per user per post
 ```
 
-#### `oauth_accounts`
+### `notifications`
 ```
-id: uuid (PK)
-user_id: uuid (FK → users, NOT NULL)
-provider: varchar (default 'google')
-oauth_id: varchar (OAuth sub, NOT NULL)
-oauth_email: varchar (NOT NULL)
-created_at: timestamp (default now())
+id: uuid PK
+user_id: uuid NOT NULL (→ users)
+actor_id: uuid nullable (→ users)
+type: varchar(32) NOT NULL
+post_id: uuid nullable
+reply_id: uuid nullable
+partner_user_id: uuid nullable
+read_at: timestamptz nullable
+created_at: timestamptz NOT NULL DEFAULT now()
+```
+Types: `post`, `reply`, `mention`, `like`, `relationship_request`, `relationship_accepted`, `relationship_rejected`, `relationship_cancelled`, `relationship_ended`.
+
+**History:** `type` was `varchar(20)` until 2026-12-16, which silently broke every relationship notification: `relationship_accepted` is 21 chars and `relationship_cancelled` is 22, so Postgres raised `22001 value too long` inside `notify()`. Widened to 32 in both schema and live DB.
+
+### `user_approvals`
+```
+id: uuid PK
+user_id: uuid NOT NULL (→ users)
+oauth_id: varchar nullable
+oauth_email: varchar nullable
+status: varchar(20) NOT NULL DEFAULT 'pending'
+requested_at, approved_by, approved_at, rejection_reason
+```
+
+### `oauth_accounts`
+```
+id: uuid PK
+user_id: uuid NOT NULL (→ users)
+provider: varchar DEFAULT 'google'
+oauth_id: varchar NOT NULL
+oauth_email: varchar NOT NULL
+created_at
 UNIQUE(provider, oauth_id)
 ```
 
-### Modified Tables
+### `users` columns relevant to this feature
+- `approval_status: varchar(20) NOT NULL DEFAULT 'pending'`
+- `oauth_enabled: boolean DEFAULT false`
+- `relationship_status: varchar(20) NOT NULL DEFAULT 'none'`
+- `partner_user_id`, `partner_request_type`, `partner_since`
 
-#### `users` - ADD COLUMNS
-- `oauth_enabled: boolean (default false)` — user set up Google OAuth
-- `approval_status: enum ('approved', 'pending', 'rejected') (default 'approved')` — backward compat: existing users approved
-
-#### `invites` - REMOVE (DELETE TABLE)
-Replaced by OAuth + user_approvals flow.
-
-#### `moments` - ADD COLUMN
-- `track_from_post: uuid (FK → feed_posts, nullable)` — moment auto-created from post with track_to_calendar=true
+### Tables that do **not** exist
+- `places` — place mentions are plain text on `feed_posts.place_mention`
+- `invites` — table still present with 0 rows, endpoints answer 410 Gone until 2026-12-31
 
 ---
 
-## API Endpoints
+## API Endpoints (actual)
 
 ### Feed
-- `GET /api/feed` — list feed_posts + moments (unified, paginated)
-  - Query: `limit=20&offset=0`
-  - Response: `[{type: 'post', data: {...}}, {type: 'moment', data: {...}}]` sorted by createdAt DESC
-  - Auth: members only
-- `POST /api/feed/posts` — create status post
-  - Body: `{content, track_to_calendar, place_mention?, photos[]}`
-  - Return: created post with auto-parsed place_id + auto-created moment if track=true
-- `PATCH /api/feed/posts/:id` — edit post (owner/admin only)
-- `DELETE /api/feed/posts/:id` — soft delete post (owner/admin only)
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| `GET` | `/api/feed?limit=20&offset=0` | optional | Returns `{ posts, reactions, totals, userReactions, pagination }`. `limit` clamped 1..100 |
+| `GET` | `/api/feed/:id` | optional | Single post with reactions |
+| `POST` | `/api/feed` | required | Body `{ content, photos?, placeId?, placeMention?, trackToCalendar? }` |
+| `PATCH` | `/api/feed/:id` | required | Owner/admin only |
+| `DELETE` | `/api/feed/:id` | required | Soft delete (`deleted_at` + `deleted_by`) |
+| `GET` | `/api/feed/photos/:kind/:id/:index` | optional | Serves stored photo bytes |
 
-### Reactions
-- `POST /api/feed/posts/:id/reactions` — add reaction
-  - Body: `{emoji: '👍'}`
-  - Idempotent: replace if user already reacted with that emoji
-- `DELETE /api/feed/posts/:id/reactions/:emoji` — remove user's reaction
+### Reactions & Replies
+| Method | Path | Auth |
+|---|---|---|
+| `POST` | `/api/feed/:id/reactions` | required |
+| `DELETE` | `/api/feed/:id/reactions/:emoji` | required |
+| `POST` | `/api/feed/:id/replies` | required |
+| `GET` | `/api/feed/:id/replies` | required |
+| `DELETE` | `/api/feed/:id/replies/:replyId` | required |
 
-### Auth Flow (Google OAuth + Approval)
-- `GET /auth/oauth/google` — start Google OAuth flow
-- `GET /auth/oauth/google/callback?code=...&state=...` — OAuth callback
-  - Create user_approvals entry with status='pending'
-  - Admin must approve before user can use app
-- `POST /auth/oauth/approve/:approvalId` — admin approves user (admin only)
-- `POST /auth/oauth/reject/:approvalId` — admin rejects user (admin only)
+### Notifications
+| Method | Path | Auth |
+|---|---|---|
+| `GET` | `/api/notifications?limit=N` | required |
+| `POST` | `/api/notifications/read` | required |
 
-### Admin
-- `GET /api/admin/approvals` — list pending user approvals
-- `PATCH /api/admin/users/:id/approval` — set approval status
+### Auth
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/oauth/status` | Public probe → `{ google: bool }` |
+| `GET` | `/api/oauth/google` | Returns `{ authUrl }` or 503 |
+| `GET` | `/api/oauth/google/callback` | Sets cookies, redirects to `/feed` or `/pending` |
+| `GET` | `/api/admin/approvals` | Admin only |
+| `PATCH` | `/api/admin/approvals/:id/approve` | Admin only, sets `approval_status='active'` |
+| `PATCH` | `/api/admin/approvals/:id/reject` | Admin only |
 
 ---
 
-## UI Changes
+## UI
 
-### Landing Page (Public)
-- Hero + login link (traditional + Gmail button)
-- No feed visible
+### Landing (`/landing`)
+- Brand + hero copy
+- Google button rendered only when `/api/oauth/status` reports `{ google: true }`
+- Links: sign in, create account
 
-### Login Page
-- Traditional email/password OR Gmail button
-- If Gmail: show "approval pending" state if user_approvals.status='pending'
-
-### Home Feed Page (Members Only)
+### Feed (`/feed`)
 - Unified timeline: status posts + moments mixed
-- Each item shows:
-  - **Post**: author, text, photos, @PlaceName link, track icon, reactions (count + user emoji), created_at
-  - **Moment**: author, title, photos, rating, place, reactions, created_at
-- Create button: "New post" → modal with text field + photo upload + toggle "track to calendar" + @Place mention field
-- React button: emoji picker
+- Each post: author, text, photos, place mention, reactions (counts + own state), replies, created_at
+- Composer: text, photo upload, "track to calendar" toggle, place mention field
 
-### Calendar Page
-- Same as before: filtered moments by dateKey
-- NEW: Show "X posts today" badge if feed_posts exist for that date
+### Calendar (`/calendar`), Review (`/review`), Timeline (`/timeline`), Journey (`/map`)
+- Filtered by `dateKey`; moments only
 
 ---
 
-## Implementation Flow
+## Post Creation → Auto-Track
 
-### Post Creation → Auto-Track
-1. User creates post with `content`, `track_to_calendar=true`, optional `place_mention="@PlaceName"`
-2. API parses `@PlaceName` → find or create place → set `place_id`
-3. If `track_to_calendar=true`:
-   - Create moment with `title=content[:50]`, `dateKey=today`, `location_place_id=place_id?`, `track_from_post=post.id`, `visibility='public'`
-   - Moment is queryable by any authenticated member (moments table filters by auth)
-4. Return post + created moment
-
-### Place Mention Parsing
-- Regex: `/@([A-Za-z\s\-\.]+)/` → extract PlaceName
-- Lookup: `SELECT id FROM places WHERE LOWER(name) = LOWER(PlaceName)`
-- If not found: create place with `name=PlaceName`, `type='user_created'`
-- Replace `@PlaceName` in HTML with `<a href="/map?place_id=...">@PlaceName</a>`
-
-### Feed Query
-```sql
-SELECT 
-  'post' as type, feed_posts.id, feed_posts.user_id, feed_posts.content, 
-  feed_posts.created_at, feed_posts.photos, place.name as place_name,
-  reactions (count + emoji array), users.username
-FROM feed_posts
-LEFT JOIN places ON feed_posts.place_id = places.id
-LEFT JOIN users ON feed_posts.user_id = users.id
-WHERE feed_posts.deleted_at IS NULL
-UNION ALL
-SELECT 
-  'moment' as type, moments.id, moments.user_id, moments.title, 
-  moments.created_at, moments_photos.photos, places.name as place_name,
-  reactions (count + emoji array), users.username
-FROM moments
-LEFT JOIN places ON moments.location_place_id = places.id
-LEFT JOIN users ON moments.user_id = users.id
-WHERE moments.deleted_at IS NULL
-ORDER BY created_at DESC
-LIMIT 20
-```
+1. Client `POST /api/feed` with `{ content, photos, placeMention, trackToCalendar }`
+2. `validateContent` (length) + `validatePhotos` run in `feed-posts.service.ts`
+3. Post inserted; `placeMention` stored as raw text (no place lookup)
+4. `notifyPostCreated` fans out notifications to mentioned users
+5. If `trackToCalendar !== false`, `syncPostToCalendar(userId, post, 'create')` mirrors the post into `moments`
 
 ---
 
-## OAuth + Approval Flow
+## Feed Query
 
-### User Signup (Google)
-1. User clicks "Sign up with Google"
-2. Redirect to Google OAuth → user grants permission → callback
-3. API extracts oauth_id + oauth_email
-4. Create `users` entry with `approval_status='pending'`
-5. Create `user_approvals` entry with status='pending', requested_at=now
-6. User sees: "Your account is awaiting admin approval. Check back soon."
-7. Frontend shows login blocked until `user_approvals.status='approved'`
-
-### Admin Approval
-1. Admin logs in → sees "Pending Approvals" panel
-2. Clicks approve → `PATCH /api/admin/approvals/:id` with status='approved'
-3. User can now login
-
-### Fallback: Traditional Email + Password
-- Existing system: users created by admin via invite still work
-- These bypass approval (approval_status='approved' by default)
-- OAuth users require explicit admin action
+`feed-posts.repository.ts::findAllForFeed` selects `feed_posts` joined to `users` for author name/avatar, filters `deleted_at IS NULL`, orders `created_at DESC`, plus a `count()` for pagination. Reactions are aggregated separately in `decorateRows()`.
 
 ---
 
 ## Security & Validation
 
-### Input Validation
-- POST content: 1-500 chars, no HTML
-- Photos: max 5, max 10MB each, whitelist image/* MIME
-- Place mention: alphanumeric + spaces + hyphens + dots, max 100 chars
-- Emoji: exactly one char from allowed list
-
-### Auth
-- Feed posts: owner/admin can modify; others can only read + react
-- Reactions: authenticated users only
-- Admin endpoints: admin role required
-
-### Soft Deletes
-- feed_posts: set deleted_at + deleted_by on delete
-- moments (existing): continue as-is
-- Reactions: hard delete (reversible via API version)
+- Post content: length validated server-side; no HTML rendering of raw input
+- Photos: MIME whitelist `image/*`, size cap enforced on upload
+- Reactions: one per user per post (unique constraint), emoji from fixed list
+- Auth: feed create/update/delete owner-or-admin; admin endpoints require `role='admin'`
+- Soft deletes: `feed_posts` sets `deleted_at` + `deleted_by`; reactions hard-delete
+- Rate limiting on credential endpoints only (`api/src/middleware/rate-limit.ts`), keyed on the **last** `X-Forwarded-For` entry
 
 ---
 
-## Removal: Invites Table
+## Known Gaps
 
-**Rationale:** Replaced by Gmail OAuth + admin approvals. Invitation codes are no longer needed.
-
-**Migration:**
-- Keep `invites` table in schema for backward compat (no code references it after OAuth added)
-- API: remove GET /api/invites, POST /api/invites endpoints
-- Frontend: remove invite-code entry page
-
----
-
-## Remaining Open Questions
-- Reactions hard-delete or soft-delete?
-- Place name matching: exact case-insensitive or fuzzy (Levenshtein)?
-- Maximum photos per post: 5 or 10?
+- No automated tests in the repo (0 test files)
+- `places` concept was never implemented; `feed_posts.place_id` is unused
+- `oauth_accounts` is empty — Google OAuth is not configured in production

@@ -1,49 +1,31 @@
-# Scrap Book Digital — Refactor Plan
+# Scrap Book Digital — Refactor Plan (COMPLETED)
 
-Target shape: **flat route** `/scrap-book` (bukan mini-project). Private. Book-like shell.
+**Status:** done. Route is live at `/scrap-book`. This file is kept only as a record.
 
-## 1. File akhir yang diharapkan
+## What shipped
 
 ```
-frontend/src/routes/+layout.svelte
-   └── link: { href: '/scrap-book', label: 'Scrap Book Digital' }
-
-frontend/src/routes/scrap-book/+page.svelte   (refactor seluruh isi)
-frontend/src/routes/scrap-book/+page.ts       (private guard — pertahankan)
-frontend/src/routes/scrap-book/style.css      (re-apply, gaya book)
-frontend/static/mini-projects/scrap-book/     (hapus)
-frontend/src/routes/mini-projects/+page.svelte (hapus kartu scrap-book)
+frontend/src/routes/+layout.svelte            → nav link "Scrap Book Digital"
+frontend/src/routes/scrap-book/+page.svelte   → book shell (cover, toc, pages, back cover), 461 lines
+frontend/src/routes/mini-projects/+page.ts    → redirect to /feed (mini-project cards gone)
 ```
 
-## 2. Urutan kerja
+Steps A–G from the original plan are all complete.
 
-| Langkah | Aksi | Selesai kalo |
-|---|---|---|
-| A | Tulis PRD (sudah: `docs/scrap-book-prd.md`) | file ada |
-| B | Buat skeleton book: cover, toc, pages, back cover (Svelte 5 runes) | route render tanpa error, `npm run build` ok |
-| C | Tambah book shell CSS (gaya buku, minimal, dark) | page terlihat rapi, tanpa gradien/glass |
-| D | Tambah tombol +Halaman Baru, prev/next, page indicator | nav mengubah halaman |
-| E | Tambah upload: dropzone/file input → stamp di halaman | file dipilih → tampil di halaman |
-| F | Hapus miniproyek scrap-book + kartu index | folder statis + index card hilang |
-| G | Build + deploy hub-web | curl `/` & `/scrap-book` terekam |
+## Plan vs. reality
 
-## 3. Checklist QA
+| Planned | Actual |
+|---|---|
+| `scrap-book/+page.ts` private guard | Not needed — `/scrap-book` is in `staticTopLevel` and the layout gates auth for all non-public routes |
+| `scrap-book/style.css` separate file | Styles live in the component `<style>` block instead |
+| `/api/upload` for server-side persistence | Never built. Stamps live in `$state` only — reload loses everything |
 
-- [ ] Nav label "Scrap Book Digital" muncul & live di hub.budd.my.id
-- [ ] /scrap-book redirect ke /login kalau belum login
-- [ ] Cover + Daftar Isi + halaman bernomor + back cover
-- [ ] + Halaman Baru membuat halaman baru
-- [ ] Upload foto → tampil di halaman sebagai stempel
-- [ ] Koleksi stempel (MYS/SGP/JPN/KHM/IDN/THA) bisa ditambahkan
-- [ ] Layout clean, tidak ada glass/gradient/ratings
-- [ ] Build produksi sukses
+## Known gap
 
-## 4. Dependensi luar
+No persistence. Photos are `URL.createObjectURL(file)` blobs. See `scrap-book-prd.md` §5 for the next steps.
 
-- /api/upload (belum ada) → untuk upload yang disimpan ke server. Saat ini upload masih client-side (tampak di browser).
+## Notes to keep
 
-## 5. Bahaya / catatan
-
-- Jangan tambah glass/gradient kembali (dari komplain sebelumnya "raksosa tombol"/"desain boros").
-- Svelte 5 runes: `let x = $state()`, `$derived`, `on:click`, `bind:this`.
-- `write_file` butuh dibaca dulu untuk file baru → baca dulu, baru tulis.
+- Do not re-introduce glass/gradient styling (past complaint: "raksosa tombol" / "desain boros").
+- Svelte 5 runes: `$state`, `$derived`; `on:click`, `bind:this`.
+- Country stamps (MYS/SGP/JPN/KHM/IDN/THA) stay **unruled**; uploaded photos get the `.stamp-ruled` overlay.
