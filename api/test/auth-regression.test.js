@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const BASE_URL = process.env.BUCA_TEST_BASE_URL || 'https://api.buca-dev.budd.my.id/api';
+const BASE_URL = process.env.HUB_TEST_BASE_URL || 'http://localhost:3001/api';
 
 async function post(path, body) {
   const response = await fetch(`${BASE_URL}${path}`, {
