@@ -9,7 +9,6 @@ import { readFile } from 'node:fs/promises';
 import config from './config/env';
 
 import authRoutes from './routes/auth.routes';
-import invitesRoutes from './routes/invites.routes';
 import postsRoutes from './routes/posts.routes';
 import feedPostsRoutes from './routes/feed-posts.routes';
 import adminRoutes from './routes/admin.routes';
@@ -19,6 +18,9 @@ import usersRoutes from './routes/users.routes';
 import realtimeRoutes from './routes/realtime.routes';
 import healthRoutes from './routes/health.routes';
 import userColorsRoutes from './routes/user-colors.routes';
+// Deprecated: answers 410 Gone with Sunset: 2026-12-31 so old clients get a
+// clear redirect signal instead of a bare 404. Self-contained (no controller).
+import invitesRoutes from './routes/invites.routes';
 
 const app = new Hono();
 
@@ -60,13 +62,13 @@ if (config.isDev) app.use('*', logger());
 app.route('/', healthRoutes);
 app.route('/api/auth', authRoutes);
 app.route('/api/oauth', oauthRoutes);
-app.route('/api/invites', invitesRoutes);
 app.route('/api/posts', postsRoutes);
 app.route('/api/feed', feedPostsRoutes);
 app.route('/api/admin', adminRoutes);
 app.route('/api/colors', userColorsRoutes);
 app.route('/api/notifications', notificationsRoutes);
 app.route('/api/users', usersRoutes);
+app.route('/api/invites', invitesRoutes);
 app.route('/api', realtimeRoutes);
 
 // 404
