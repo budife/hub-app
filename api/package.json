@@ -12,7 +12,8 @@
     "test": "node --test test/",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "test:unit": "node --test test/unit/"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.5",

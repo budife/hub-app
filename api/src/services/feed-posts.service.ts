@@ -35,7 +35,8 @@ function toPhotoRefs<T extends { id: string; photos?: any; avatarUrl?: any; user
   };
 }
 
-function validateContent(content: string) {
+// Exported for unit tests; used internally by createPost/updatePost.
+export function validateContent(content: string) {
   if (!content || typeof content !== 'string') {
     const err = new Error('Content required');
     (err as any).statusCode = 400;
@@ -54,7 +55,7 @@ function validateContent(content: string) {
   }
 }
 
-function validatePhotos(photos: any[]) {
+export function validatePhotos(photos: any[]) {
   if (!Array.isArray(photos)) {
     const err = new Error('Photos must be array');
     (err as any).statusCode = 400;
