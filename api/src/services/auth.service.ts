@@ -9,6 +9,7 @@ import { db } from '../db/drizzle';
 import { users } from '../db/schema/users';
 import config from '../config/env';
 import { avatarRef, coverRef } from '../utils/media';
+import { isConfigured, sendPasswordResetEmail } from './mail.service';
 
 interface User {
   id: string;
@@ -426,6 +427,11 @@ export async function register(username: string, password: string, displayName?:
   }
 }
 
+function emailDeliveryError(): { message: string } {
+  console.error('[auth] forgotPassword: email delivery not available (SMTP not configured)');
+  return { message: 'If email exists in system, password reset link has been sent' };
+}
+
 export async function forgotPassword(email: string) {
   if (!email || !email.includes('@')) {
     const err = new Error('Valid email is required');
@@ -433,10 +439,16 @@ export async function forgotPassword(email: string) {
     throw err;
   }
 
+  const generic = { message: 'If email exists in system, password reset link has been sent' };
+
+  if (!isConfigured()) {
+    return emailDeliveryError();
+  }
+
   const user = await usersRepo.findByEmail(email);
   if (!user) {
     // Don't leak email existence; just return success
-    return { message: 'If email exists, reset link has been sent' };
+    return generic;
   }
 
   // Generate reset token; store only its SHA-256 hash so a DB leak can't be replayed
@@ -445,14 +457,14 @@ export async function forgotPassword(email: string) {
 
   await usersRepo.setResetToken(user.id, hashToken(resetToken), resetTokenExpiry);
 
-  // TODO: Send email with reset link to user.email
-  // const resetUrl = `${config.frontendUrl}/reset-password?token=${resetToken}`;
-  // await mailService.sendPasswordResetEmail(user.email, resetUrl);
+  const resetUrl = `${config.frontendUrl}/reset-password?token=${resetToken}`;
+  try {
+    await sendPasswordResetEmail({ to: user.email, resetUrl, expiresAt: resetTokenExpiry });
+  } catch (err: any) {
+    console.error('[auth] forgotPassword: failed to send reset email', { to: user.email, error: err?.message });
+  }
 
-  // Dev mode: return token for testing. Production: never expose the token
-  const response: any = {
-    message: 'If email exists in system, password reset link has been sent',
-  };
+  const response: any = { ...generic };
 
   if (config.isDev) {
     response.dev_resetUrl = `${config.frontendUrl}/reset-password?token=${resetToken}`;

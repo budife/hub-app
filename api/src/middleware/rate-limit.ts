@@ -9,6 +9,8 @@ export const RATE_RULES: Record<string, { max: number; windowMs: number }> = {
   'POST /register': { max: 10, windowMs: 60 * 60 * 1000 },
   'POST /refresh': { max: 120, windowMs: 15 * 60 * 1000 },
   'POST /change-password': { max: 10, windowMs: 15 * 60 * 1000 },
+  'POST /forgot-password': { max: 5, windowMs: 15 * 60 * 1000 },
+  'POST /reset-password': { max: 5, windowMs: 15 * 60 * 1000 },
   'GET /verify': { max: 60, windowMs: 15 * 60 * 1000 },
 };
 
