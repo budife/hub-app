@@ -259,6 +259,23 @@
     }
   }
 
+  let resetUrlDialog = $state<{ visible: boolean; url: string; username: string }>({ visible: false, url: '', username: '' });
+
+  async function handleResetPassword(id: string, username: string) {
+    userActionMsg = '';
+    try {
+      const res = await admin.resetUserPassword(id);
+      const url = res.data?.resetUrl;
+      if (url) {
+        resetUrlDialog = { visible: true, url, username };
+      } else {
+        usersError = 'Token dibuat tapi URL tidak dikembalikan.';
+      }
+    } catch (e: any) {
+      usersError = e.message || 'Gagal membuat token reset';
+    }
+  }
+
   onMount(async () => {
     try {
       const res = await auth.me();
@@ -671,6 +688,7 @@
                       <button class="btn-mini btn-ban" type="button" onclick={() => handleBan(u.id)}>Ban</button>
                     {/if}
                     <button class="btn-mini" type="button" onclick={() => handleKick(u.id)}>Kick</button>
+                    <button class="btn-mini" type="button" onclick={() => handleResetPassword(u.id, u.username)}>Reset Password</button>
                     <button class="btn-mini btn-delete" type="button" onclick={() => handleDelete(u.id)}>Hapus</button>
                   {/if}
                 </div>
@@ -679,6 +697,22 @@
           </div>
         {/if}
       </div>
+
+      {#if resetUrlDialog.visible}
+        <div class="card reset-dialog">
+          <h3>Link Reset Password — @{resetUrlDialog.username}</h3>
+          <p class="muted">Kirim link ini ke user. Berlaku 1 jam dan hanya bisa dipakai sekali.</p>
+          <input class="reset-url" type="text" readonly value={resetUrlDialog.url} />
+          <div class="reset-actions">
+            <button
+              class="btn btn-small"
+              type="button"
+              onclick={() => navigator.clipboard.writeText(resetUrlDialog.url)}
+            >Salin</button>
+            <button class="btn btn-small btn-ghost" type="button" onclick={() => (resetUrlDialog.visible = false)}>Tutup</button>
+          </div>
+        </div>
+      {/if}
     {/if}
   {/if}
 </div>
@@ -1101,6 +1135,27 @@
     background: transparent;
     color: var(--accent);
     border-color: #fecaca;
+  }
+
+  .reset-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .reset-url {
+    width: 100%;
+    font-size: 0.8rem;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    background: #f9fafb;
+    word-break: break-all;
+  }
+
+  .reset-actions {
+    display: flex;
+    gap: 0.5rem;
   }
 
   /* Relationship status */

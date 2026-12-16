@@ -126,7 +126,10 @@ async function resetUserPassword(c: Context) {
   }
 
   try {
-    const { userId } = await c.req.json();
+    // Route is /users/:id/reset-password — the path param is authoritative.
+    // Keep the body fallback for older clients that only sent { userId }.
+    const body = await c.req.json().catch(() => ({} as any));
+    const userId = c.req.param('id') || body?.userId;
 
     if (!userId) {
       return c.json(
@@ -143,9 +146,6 @@ async function resetUserPassword(c: Context) {
       );
     }
 
-    // Import auth service to reuse token generation logic
-    const authService = await import('../services/auth.service');
-    
     // Generate & store reset token
     const crypto = await import('crypto');
     const resetToken = crypto.randomBytes(32).toString('hex');
@@ -163,6 +163,8 @@ async function resetUserPassword(c: Context) {
       userId,
       username: user.username,
       email: user.email,
+      resetUrl: `${config.frontendUrl}/reset-password?token=${resetToken}`,
+      resetExpiresAt: resetTokenExpiry.toISOString(),
     };
 
     if (config.isDev) {
