@@ -50,6 +50,17 @@ async function handleGoogleCallback(c: Context) {
       return c.redirect(`${FRONTEND}/pending`);
     }
 
+    // OAuth must honour the same approval gate as password login. The old
+    // code only checked the approval row, which is absent for users linked
+    // by email — so a pending account could receive tokens straight away.
+    const approvalStatus = ((user as any).approval_status || 'approved').toLowerCase();
+    if (approvalStatus === 'pending') {
+      return c.redirect(`${FRONTEND}/pending`);
+    }
+    if (approvalStatus !== 'active' && approvalStatus !== 'approved') {
+      return redirectWithError(c, 'Akun Anda belum dapat digunakan');
+    }
+
     const accessToken = generateAccessToken(user);
     const refreshToken = generateRefreshToken(user);
 

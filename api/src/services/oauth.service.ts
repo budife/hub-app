@@ -1,7 +1,6 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
 import config from '../config/env';
-import oauthAccountsRepo from '../repositories/oauth-accounts.repository';
 import userApprovalsRepo from '../repositories/user-approvals.repository';
 import usersRepo from '../repositories/users.repository';
 import { db } from '../db/drizzle';
@@ -112,26 +111,22 @@ export async function resolveOAuthUser(profile: {
   name: string;
   avatarUrl: string | null;
 }) {
-  const linked = await oauthAccountsRepo.findByOAuthId('google', profile.oauthId);
-  if (linked) {
-    const user = await usersRepo.findById(linked.userId);
-    if (!user) {
-      const err: any = new Error('Linked user missing');
-      err.statusCode = 500;
-      throw err;
-    }
-    return { user, approval: await userApprovalsRepo.findByOAuthId(profile.oauthId), isNew: false };
-  }
-
-  // Match an existing account by email (traditional signup) → link, keep approved status
+  // No oauth_accounts table — link by email only (single-user-per-email invariant).
   const existingRows = await db.select().from(users).where(eq(users.email, profile.email)).limit(1);
   const existing: any = existingRows[0];
 
   if (existing) {
-    await oauthAccountsRepo.create(existing.id, 'google', profile.oauthId, profile.email);
-    await db.update(users).set({ oauthEnabled: true, updatedAt: new Date() }).where(eq(users.id, existing.id));
+    // Existing user with this email → link Google subject by enabling oauth flag
+    await db
+      .update(users)
+      .set({ oauthEnabled: true, updatedAt: new Date() })
+      .where(eq(users.id, existing.id));
     const user = await usersRepo.findById(existing.id);
-    return { user, approval: await userApprovalsRepo.findByOAuthId(profile.oauthId), isNew: false };
+    return {
+      user,
+      approval: await userApprovalsRepo.findByOAuthId(profile.oauthId),
+      isNew: false,
+    };
   }
 
   // New user → pending admin approval
@@ -153,7 +148,6 @@ export async function resolveOAuthUser(profile: {
     .returning();
   const newUser: any = inserted[0];
 
-  await oauthAccountsRepo.create(newUser.id, 'google', profile.oauthId, profile.email);
   const approval = await userApprovalsRepo.create(newUser.id, profile.oauthId, profile.email);
 
   const user = await usersRepo.findById(newUser.id);
