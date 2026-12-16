@@ -21,6 +21,7 @@ import userColorsRoutes from './routes/user-colors.routes';
 // Deprecated: answers 410 Gone with Sunset: 2026-12-31 so old clients get a
 // clear redirect signal instead of a bare 404. Self-contained (no controller).
 import invitesRoutes from './routes/invites.routes';
+import scrapBookRoutes from './routes/scrap-book.routes';
 
 const app = new Hono();
 
@@ -69,6 +70,7 @@ app.route('/api/colors', userColorsRoutes);
 app.route('/api/notifications', notificationsRoutes);
 app.route('/api/users', usersRoutes);
 app.route('/api/invites', invitesRoutes);
+app.route('/api/scrap-book', scrapBookRoutes);
 app.route('/api', realtimeRoutes);
 
 // 404
