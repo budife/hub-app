@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { api } from '#lib/api';
 
   interface Stamp {
     label: string;
@@ -18,15 +19,19 @@
   let fileInput: HTMLInputElement | null = null;
   let dragOver = $state(false);
   let step = $state(0); // 0..1 flip progress
+  let loading = $state(true);
+  let saveState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  let saveError = $state('');
+  let loadedFromServer = $state(false);
 
-  const collectionStamps = [
-    { label: 'MYS', color: '#b45309' },
-    { label: 'SGP', color: '#0f766e' },
-    { label: 'JPN', color: '#b91c1c' },
-    { label: 'KHM', color: '#be123c' },
-    { label: 'IDN', color: '#6d28d9' },
-    { label: 'THA', color: '#b45309' },
-  ];
+  const MAX_IMG_BYTES = 4 * 1024 * 1024;
+  const MAX_PAGES = 60;
+
+  function nextPageId() {
+    let id = 'page-' + (nextId++);
+    while (pages.some((p) => p.id === id)) id = 'page-' + (nextId++);
+    return id;
+  }
 
   function addStamp(label: string, color: string, img: string | null) {
     const page = pages[current];
@@ -34,28 +39,105 @@
     page.stamps.push({ label, color, img });
   }
 
-  function handleFiles(files: File[]) {
-    if (pages.length === 0) return;
-    const page = pages[current];
-    if (!page.stamps) page.stamps = [];
-    Array.from(files).forEach((file) => {
-      if (!file.type.startsWith('image/')) return;
-      const url = URL.createObjectURL(file);
-      const name = file.name.replace(/\.[^.]+$/, '').toUpperCase().slice(0, 6) || 'FOTO';
-      addStamp(name, '#6b7280', url);
+  function fileToDataUrl(file: File): Promise<string | null> {
+    return new Promise((resolve) => {
+      if (file.size > MAX_IMG_BYTES) {
+        resolve(null);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
     });
   }
 
+  async function handleFiles(files: File[]) {
+    if (pages.length === 0) return;
+    const page = pages[current];
+    if (!page.stamps) page.stamps = [];
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) continue;
+      const dataUrl = await fileToDataUrl(file);
+      if (!dataUrl) continue;
+      const name = file.name.replace(/\.[^.]+$/, '').toUpperCase().slice(0, 6) || 'FOTO';
+      addStamp(name, '#6b7280', dataUrl);
+    }
+    scheduleSave();
+  }
+
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function scheduleSave() {
+    if (!loadedFromServer) return;
+    saveState = 'saving';
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, 700);
+  }
+
+  async function saveNow() {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (!loadedFromServer) return;
+    try {
+      await api('/api/scrap-book', {
+        method: 'PUT',
+        body: JSON.stringify({ pages }),
+      });
+      saveState = 'saved';
+      saveError = '';
+    } catch (err: any) {
+      saveState = 'error';
+      saveError = err?.message || 'Gagal menyimpan';
+    }
+  }
+
+  onMount(async () => {
+    try {
+      const res = await api('/api/scrap-book');
+      const data = res?.pages;
+      if (Array.isArray(data) && data.length > 0) {
+        pages = data.map((p: any) => ({ id: p.id, stamps: Array.isArray(p.stamps) ? p.stamps : [] }));
+        nextId = Math.max(
+          ...pages.map((p) => {
+            const m = /^page-(\d+)$/.exec(p.id);
+            return m ? Number(m[1]) : 0;
+          }),
+        ) + 1;
+        loadedFromServer = true;
+      } else {
+        loadedFromServer = true;
+        void api('/api/scrap-book', {
+          method: 'PUT',
+          body: JSON.stringify({ pages }),
+        }).catch(() => {});
+      }
+    } catch (err: any) {
+      if (err?.status === 401) {
+        saveError = 'Sesi berakhir — login ulang untuk menyimpan scrap book';
+      } else {
+        saveError = err?.message || 'Gagal memuat scrap book';
+      }
+    } finally {
+      loading = false;
+    }
+  });
+
   function newPage() {
-    pages.push({ id: 'page-' + (nextId++), stamps: [] });
+    if (pages.length >= MAX_PAGES) return;
+    pages.push({ id: nextPageId(), stamps: [] });
     current = pages.length - 1;
     step = 0;
+    scheduleSave();
   }
 
   function removePage(i: number) {
     if (pages.length <= 1) return;
     pages.splice(i, 1);
     if (current >= pages.length) current = pages.length - 1;
+    scheduleSave();
   }
 
   function nextPage() {
@@ -98,11 +180,23 @@
 </svelte:head>
 
 <div class="book">
-
+  {#if loading}
+    <div class="book-loading">Memuat scrap book&hellip;</div>
+  {:else}
   <header class="book-header">
     <h1>Scrap Book Digital</h1>
     <p class="book-sub">Koleksi perangko &amp; foto pribadi &middot; grup ini private</p>
   </header>
+
+  {#if saveState === 'error'}
+    <div class="save-status save-status-error" role="alert">Gagal menyimpan: {saveError}</div>
+  {:else if saveState === 'saving'}
+    <div class="save-status">Menyimpan&hellip;</div>
+  {:else if saveState === 'saved'}
+    <div class="save-status save-status-ok">Tersimpan</div>
+  {:else if saveError}
+    <div class="save-status save-status-error">{saveError}</div>
+  {/if}
 
   <!-- FRONT COVER -->
   <div class="book-front-cover">
@@ -235,6 +329,7 @@
     >
   </div>
 
+  {/if}
 </div>
 
 <style>
@@ -444,6 +539,23 @@
     border-top: 1px solid var(--border);
   }
   .book-actions .btn { padding: .55rem .85rem; }
+
+  .save-status {
+    max-width: 640px;
+    margin: .5rem auto 0;
+    text-align: center;
+    font-size: .8rem;
+    color: var(--text-muted);
+  }
+  .save-status-ok { color: #15803d; }
+  .save-status-error { color: #b91c1c; }
+  .book-loading,
+  .book-error {
+    text-align: center;
+    padding: 3rem 1rem;
+    color: var(--text-muted);
+  }
+  .book-error p { margin: 0 0 1rem; }
 
   .book-front-cover {
     border-radius: 18px;
