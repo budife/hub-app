@@ -8,7 +8,7 @@ export const notifications = pgTable('notifications', {
     .references(() => users.id, { onDelete: 'cascade' }),
   actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
   // post | reply | mention | like
-  type: varchar('type', { length: 20 }).notNull(),
+  type: varchar('type', { length: 32 }).notNull(),
   postId: uuid('post_id'),
   replyId: uuid('reply_id'),
   partnerUserId: uuid('partner_user_id').references(() => users.id, { onDelete: 'set null' }),
