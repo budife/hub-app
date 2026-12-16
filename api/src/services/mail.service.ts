@@ -53,12 +53,15 @@ export interface ResetMailOptions {
 export async function sendPasswordResetEmail({ to, resetUrl, expiresAt }: ResetMailOptions): Promise<void> {
   const transporter = getTransporter();
   if (!transporter) throw new Error('SMTP is not configured');
+  const cfg = getMailConfig()!;
   const hours = Math.max(1, Math.round((expiresAt.getTime() - Date.now()) / 3_600_000));
-  await transporter.sendMail({
-    from: '"Hub App" <' + getMailConfig()!.from + '>',
+  const from = cfg.from.includes('<') ? cfg.from : `${cfg.fromName} <${cfg.from}>`;
+  const info = await transporter.sendMail({
+    from,
     to,
     subject: 'Reset password Hub App',
     text: `Kami menerima permintaan untuk mereset password akun Anda.\n\nBuka tautan ini dalam ${hours} jam:\n${resetUrl}\n\nKalau Anda tidak meminta ini, abaikan email tersebut. Password Anda tetap sama.`,
     html: `<p>Kami menerima permintaan untuk mereset password akun Anda.</p><p><a href="${resetUrl}">Reset password</a></p><p>Tautan berlaku sekitar ${hours} jam.</p><p>Kalau Anda tidak meminta ini, abaikan email tersebut &mdash; password Anda tetap sama.</p>`,
   });
+  console.log('[mail] reset email sent', { to, messageId: info.messageId, accepted: info.accepted?.length ?? 0, response: info.response });
 }
