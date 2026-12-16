@@ -31,8 +31,16 @@ export class RateLimiter {
   }
 
   clientIp(c: Context): string {
+    // NPM proxies straight to this service (single hop) and appends the peer it
+    // saw: `X-Forwarded-For: $http_x_forwarded_for, $remote_addr`. Anything the
+    // client sent lands BEFORE that last entry, so the last entry is the only
+    // value we can trust — keying on the first entry let a caller reset its own
+    // bucket by rotating a spoofed header.
     const xff = c.req.header('x-forwarded-for');
-    if (xff) return xff.split(',')[0].trim();
+    if (xff) {
+      const chain = xff.split(',').map((s) => s.trim()).filter(Boolean);
+      if (chain.length > 0) return chain[chain.length - 1];
+    }
     return c.req.header('x-real-ip') || 'unknown';
   }
 

@@ -6,5 +6,15 @@ export const load: PageLoad = async ({ fetch }) => {
   if (res.ok) {
     redirect(302, '/feed');
   }
-  return {};
+
+  // Capability probe so the Google button is hidden when the deployment has no
+  // real OAuth credentials (clicking it would otherwise 503 silently).
+  const probe = await fetch('/api/oauth/status', { credentials: 'include' });
+  let googleEnabled = false;
+  if (probe.ok) {
+    const body = await probe.json();
+    googleEnabled = Boolean(body?.google);
+  }
+
+  return { googleEnabled };
 };

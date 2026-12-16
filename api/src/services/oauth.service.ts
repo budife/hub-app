@@ -10,8 +10,18 @@ import { eq } from 'drizzle-orm';
 
 const STATE_TTL_SECONDS = 600;
 
+const PLACEHOLDER = /^(changeme|change-me|xxx+|\*+|<.*>)$/i;
+
+function real(value: string | undefined): boolean {
+  return Boolean(value && value.trim() && !PLACEHOLDER.test(value.trim()));
+}
+
 export function isConfigured(): boolean {
-  return Boolean(config.google.clientId && config.google.clientSecret && config.google.callbackUrl);
+  return (
+    real(config.google.clientId) &&
+    real(config.google.clientSecret) &&
+    real(config.google.callbackUrl)
+  );
 }
 
 /** Signed, expiring state token — stateless CSRF + replay protection. */

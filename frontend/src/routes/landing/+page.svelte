@@ -2,6 +2,11 @@
   import { oauth } from '#lib/api';
   import AuthShell from '../../lib/components/AuthShell.svelte';
   import Brand from '../../lib/components/Brand.svelte';
+  import type { PageData } from './$types';
+
+  let { data }: { data: PageData } = $props();
+
+  const googleEnabled = data.googleEnabled;
 
   let loading = $state(false);
   let error = $state('');
@@ -44,6 +49,7 @@
   {/if}
 
   <div class="auth-methods">
+    {#if googleEnabled}
     <button class="btn-google" onclick={startGoogleOAuth} disabled={loading}>
       {#if loading}
         Connecting...
@@ -71,6 +77,7 @@
     </button>
 
     <div class="divider">or</div>
+    {/if}
 
     <a href="/login" class="btn btn-secondary">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
