@@ -300,5 +300,10 @@ async function postMomentToFeed(userId, postId) {
   return { data: feedPost, moment: serialize(await postsRepo.findById(postId)) };
 }
 
-export { listPosts, getPost, createPost, updatePost, deletePost, listUpcoming, createPlan, syncPostToCalendar, postMomentToFeed, getPhotoBytes };
-export default { listPosts, getPost, createPost, updatePost, deletePost, listUpcoming, createPlan, syncPostToCalendar, postMomentToFeed, getPhotoBytes };
+async function listCalendar(userId, limit) {
+  const rows = await postsRepo.findAllForCalendar(Math.min(parseInt(limit, 10) || 500, 1000));
+  return { data: rows.map(serialize), pagination: { limit: 500, count: rows.length } };
+}
+
+export { listPosts, getPost, createPost, updatePost, deletePost, listUpcoming, listCalendar, createPlan, syncPostToCalendar, postMomentToFeed, getPhotoBytes };
+export default { listPosts, getPost, createPost, updatePost, deletePost, listUpcoming, listCalendar, createPlan, syncPostToCalendar, postMomentToFeed, getPhotoBytes };

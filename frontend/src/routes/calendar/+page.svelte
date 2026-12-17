@@ -1,21 +1,58 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { api } from '#lib/api';
 
+  // Extended event type with author info from calendar-events endpoint
   type Ev = {
     id: string; title: string; date: string; content?: string;
     startTime?: string | null; endTime?: string | null;
     allDay: boolean; location?: string; photos?: string[];
     rating?: number | null; review?: string | null;
     isPlan?: boolean; planStatus?: string; tags?: string | null;
-    checklist?: any[]; trackFromPost?: string | null; completedAt?: string | null;
+    // Schedule/rundown for plans (replaces checklist)
+    schedule?: { startTime: string; endTime?: string; activity: string }[];
+    // Legacy checklist for backward compat
+    checklist?: any[];
+    trackFromPost?: string | null; completedAt?: string | null;
+    // Author info from /api/posts/calendar-events
+    userId?: string; username?: string; displayName?: string; avatarUrl?: string; color?: string;
+  };
+
+  // Type for feed post detail (from /api/feed/:id)
+  type FeedPost = {
+    id: string; content: string; photos: string[]; placeMention?: string;
+    placeName?: string; createdAt?: string; username: string; displayName: string;
+    avatarUrl: string; rating?: number; review?: string;
   };
 
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const MONTHS_ID = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const DAYS_ID = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
   const todayISO = () => new Date().toISOString().slice(0, 10);
 
+  // Color palette for user stars (30 distinct colors from API user-colors pool)
+  const COLOR_POOL = [
+    '#c9184a', '#e91e63', '#9c27b0', '#673ab7', '#3f51b5', '#2196f3', '#03a9f4',
+    '#00bcd4', '#009688', '#4caf50', '#8bc34a', '#cddc39', '#ffeb3b', '#ffc107',
+    '#ff9800', '#ff5722', '#795548', '#607d8b', '#00796b', '#5d4037', '#311b92',
+    '#1a237e', '#01579b', '#006064', '#1b5e20', '#827717', '#f57f17', '#e65100',
+    '#3e2723', '#263238'
+  ];
+
+  // Deterministic color from username/userId
+  function getUserColor(userId: string, username: string): string {
+    const seed = userId || username;
+    let hash = 0;
+    for (let i = 0; i < seed.length; i++) {
+      hash = ((hash << 5) - hash) + seed.charCodeAt(i);
+      hash |= 0;
+    }
+    return COLOR_POOL[Math.abs(hash) % COLOR_POOL.length];
+  }
+
   let mode = $state<'calendar' | 'planning'>('calendar');
-  let currentView = $state<'month' | 'week' | 'workweek' | 'day'>('month');
+  let currentView = $state<'month' | 'week' | 'day'>('month');
   let currentDate = $state(new Date());
   let selectedDate = $state(new Date());
   let miniDate = $state(new Date());
@@ -23,17 +60,25 @@
   let loading = $state(true);
   let sidebarOpen = $state(false);
 
-  // Event detail / edit modal
+  // Daily detail modal
+  let dayModalOpen = $state(false);
+  let dayModalDate = $state<Date | null>(null);
+  let dayModalEvents = $state<Ev[]>([]);
+  let dayModalFeedPosts = $state<Record<string, FeedPost>>({});
+  let dayModalLoading = $state(false);
+
+  // Event detail / edit modal (existing)
   let modalOpen = $state(false);
   let editingId = $state<string | null>(null);
   let error = $state('');
 
   // Add-plan modal (planning mode)
   let planModalOpen = $state(false);
+  let editingPlanId = $state<string | null>(null);
   let planDate = $state<string>('');
   let planForm = $state({
     title: '', location: '', tags: '', content: '',
-    checklist: [] as { text: string; done: boolean }[],
+    schedule: [] as { startTime: string; activity: string }[],
   });
   let planError = $state('');
   let planBusy = $state('');
@@ -44,6 +89,10 @@
   let form = $state({ title: '', date: '', allDay: true, description: '', location: '', rating: '', review: '', photos: [] as File[], startTime: '', endTime: '' });
   let photoPreviews = $state<string[]>([]);
 
+  // Member filter
+  let allMembers = $state<{userId: string; username: string; displayName: string; avatarUrl: string; color: string}[]>([]);
+  let filteredUserId = $state<string | null>(null); // null = all
+
   const fmt = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const sameDay = (a: Date, b: Date) =>
@@ -52,25 +101,43 @@
   async function loadEvents() {
     loading = true;
     try {
-      const res = await fetch('/api/posts?limit=500', { credentials: 'include' });
+      const res = await fetch('/api/posts/calendar-events?limit=500', { credentials: 'include' });
       if (!res.ok) { events = []; return; }
       const json = await res.json();
-      events = (json.data || []).map((p: any) => ({
+      const raw = json.data || [];
+      events = raw.map((p: any) => ({
         id: p.id, title: p.title, date: p.date_key || p.dateKey, content: p.content || '',
         startTime: p.startTime || null, endTime: p.endTime || null,
         allDay: p.allDay ?? true, location: p.location || '',
         rating: p.rating ?? null, review: p.review ?? null,
         photos: p.photos || [],
         isPlan: p.is_plan ?? false, planStatus: p.plan_status || 'scheduled',
-        tags: p.tags || null, checklist: p.checklist || [],
+        tags: p.tags || null,
+        // Schedule/rundown for plans (new format) or legacy checklist
+        schedule: p.checklist?.length && p.checklist[0]?.startTime !== undefined
+          ? p.checklist : undefined,
+        checklist: p.checklist || [],
         trackFromPost: p.track_from_post || null, completedAt: p.completed_at || null,
+        userId: p.userId, username: p.username, displayName: p.displayName,
+        avatarUrl: p.avatarUrl, color: p.color,
       }));
-    } catch { events = []; }
+      // Build unique member list
+      const seen = new Set<string>();
+      allMembers = raw
+        .filter((p: any) => p.username && !seen.has(p.userId) && (seen.add(p.userId), true))
+        .map((p: any) => ({
+          userId: p.userId,
+          username: p.username,
+          displayName: p.displayName || p.username,
+          avatarUrl: p.avatarUrl,
+          color: getUserColor(p.userId, p.username),
+        }));
+    } catch { events = []; allMembers = []; }
     finally { loading = false; }
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') { closeModal(); closePlanModal(); }
+    if (e.key === 'Escape') { closeModal(); closePlanModal(); closeDayModal(); }
   }
 
   function toggleSidebar() { sidebarOpen = !sidebarOpen; }
@@ -112,10 +179,8 @@
 
   const weekDays = $derived.by(() => {
     const start = new Date(currentDate); start.setDate(start.getDate() - start.getDay());
-    const work = currentView === 'workweek';
-    const n = work ? 5 : 7, off = work ? 1 : 0;
     const out: Date[] = [];
-    for (let i = 0; i < n; i++) { const d = new Date(start); d.setDate(d.getDate() + i + off); out.push(d); }
+    for (let i = 0; i < 7; i++) { const d = new Date(start); d.setDate(d.getDate() + i); out.push(d); }
     return out;
   });
 
@@ -123,7 +188,7 @@
     if (currentView === 'day') {
       return `${DAYS[currentDate.getDay()]}, ${MONTHS[currentDate.getMonth()]} ${currentDate.getDate()}, ${currentDate.getFullYear()}`;
     }
-    if (currentView === 'week' || currentView === 'workweek') {
+    if (currentView === 'week') {
       if (weekDays.length === 0) return '';
       const f = weekDays[0], l = weekDays[weekDays.length - 1];
       if (f.getMonth() === l.getMonth()) {
@@ -134,7 +199,11 @@
     return `${MONTHS[currentDate.getMonth()]} ${currentDate.getFullYear()}`;
   });
 
-  function eventsOn(key: string) { return events.filter(e => e.date === key); }
+  function eventsOn(key: string) {
+    let evs = events.filter(e => e.date === key);
+    if (filteredUserId) evs = evs.filter(e => e.userId === filteredUserId);
+    return evs;
+  }
 
   function getEventHour(startTime?: string | null): number | null {
     if (!startTime) return null;
@@ -148,17 +217,34 @@
     const key = fmt(date);
     return events.filter(e => {
       if (e.date !== key) return false;
+      if (filteredUserId && e.userId !== filteredUserId) return false;
       return e.allDay || !e.startTime || getEventHour(e.startTime) === null;
     });
   }
 
   function getEventsForHour(date: Date, hour: number) {
     const key = fmt(date);
-    return events.filter(e => {
+    // Regular events with startTime
+    const regularEvents = events.filter(e => {
       if (e.date !== key) return false;
+      if (filteredUserId && e.userId !== filteredUserId) return false;
       if (e.allDay || !e.startTime) return false;
       return getEventHour(e.startTime) === hour;
     });
+    // Schedule items from plans (isPlan with schedule)
+    const scheduleEvents = events.filter(e => {
+      if (e.date !== key) return false;
+      if (filteredUserId && e.userId !== filteredUserId) return false;
+      if (!e.isPlan || !e.schedule?.length) return false;
+      // Check if any schedule item falls in this hour
+      return e.schedule.some(s => {
+        if (!s.startTime) return false;
+        const startH = getEventHour(s.startTime);
+        const endH = s.endTime ? getEventHour(s.endTime) : startH;
+        return startH !== null && hour >= startH && hour <= (endH ?? startH);
+      });
+    });
+    return [...regularEvents, ...scheduleEvents];
   }
 
   function switchView(v: string) {
@@ -172,7 +258,7 @@
   function navDate(dir: number) {
     const d = new Date(currentDate);
     if (currentView === 'day') d.setDate(d.getDate() + dir);
-    else if (currentView === 'week' || currentView === 'workweek') d.setDate(d.getDate() + dir * 7);
+    else if (currentView === 'week') d.setDate(d.getDate() + dir * 7);
     else d.setMonth(d.getMonth() + dir);
     currentDate = d;
     selectedDate = new Date(d);
@@ -180,12 +266,13 @@
   }
 
   // ---- Cell click behavior ----
-  function onCellClick(date: Date, hour?: number) {
+  function onCellClick(date: Date) {
     if (mode === 'planning') {
       selectedDate = new Date(date); currentDate = new Date(date); miniDate = new Date(date);
       openPlanModal(fmt(date));
+    } else {
+      openDayModal(date);
     }
-    // calendar mode: empty cell does nothing
   }
 
   function openEdit(ev: Ev, e: Event) {
@@ -213,7 +300,8 @@
     modalOpen = true;
   }
 
-  async function openFeedPost(id: string) {
+  async function openFeedPost(id: string, e: Event) {
+    e.stopPropagation();
     try {
       const res = await fetch(`/api/feed/${id}`, { credentials: 'include' });
       if (!res.ok) return;
@@ -224,7 +312,8 @@
 
   function openEvent(ev: Ev, e: Event) {
     e.stopPropagation();
-    if (ev.trackFromPost) { openFeedPost(ev.trackFromPost); return; }
+    if (ev.trackFromPost) { openFeedPost(ev.trackFromPost, e); return; }
+    if (ev.isPlan) { openEditPlan(ev, e); return; }
     openEdit(ev, e);
   }
 
@@ -292,30 +381,50 @@
   }
 
   // ---- Plan modal (planning mode) ----
+  function openEditPlan(ev: Ev, e: Event) {
+    e.stopPropagation();
+    editingPlanId = ev.id;
+    planDate = ev.date;
+    planForm = {
+      title: ev.title,
+      location: ev.location || '',
+      tags: ev.tags || '',
+      content: ev.content || '',
+      schedule: (ev.schedule || []).map(s => ({ startTime: s.startTime, activity: s.activity || '' })),
+    };
+    if (planForm.schedule.length === 0) planForm.schedule = [{ startTime: '', activity: '' }];
+    planError = '';
+    planModalOpen = true;
+    closeSidebar();
+  }
+
   function openPlanModal(dateKey: string) {
+    editingPlanId = null;
     planDate = dateKey;
-    planForm = { title: '', location: '', tags: '', content: '', checklist: [] };
+    planForm = {
+      title: '', location: '', tags: '', content: '',
+      schedule: [
+        { startTime: '', activity: '' },
+        { startTime: '', activity: '' },
+      ],
+    };
     planError = '';
     planModalOpen = true;
   }
 
   function closePlanModal() {
     planModalOpen = false;
-    planForm = { title: '', location: '', tags: '', content: '', checklist: [] };
+    editingPlanId = null;
+    planForm = { title: '', location: '', tags: '', content: '', schedule: [] };
     planError = '';
   }
 
-  function addCheckItem() {
-    planForm.checklist = [...planForm.checklist, { text: '', done: false }];
+  function addScheduleItem() {
+    planForm.schedule = [...planForm.schedule, { startTime: '', activity: '' }];
   }
 
-  function removeCheckItem(i: number) {
-    planForm.checklist = planForm.checklist.filter((_, idx) => idx !== i);
-  }
-
-  function toggleCheck(i: number) {
-    const item = planForm.checklist[i];
-    if (item) item.done = !item.done;
+  function removeScheduleItem(i: number) {
+    planForm.schedule = planForm.schedule.filter((_, idx) => idx !== i);
   }
 
   async function submitPlan(e: Event) {
@@ -330,14 +439,27 @@
     fd.append('isPlan', 'true');
     fd.append('planStatus', 'scheduled');
     fd.append('dateKey', planDate);
-    fd.append('checklist', JSON.stringify(planForm.checklist.map(c => ({ text: c.text, done: c.done }))));
+    // Send schedule as checklist field (API accepts any JSON array).
+    // Single time per row: sort ascending by startTime before persisting.
+    const schedulePayload = planForm.schedule
+      .filter(s => s.startTime || s.activity)
+      .sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''))
+      .map(s => ({ startTime: s.startTime, activity: s.activity }));
+    fd.append('checklist', JSON.stringify(schedulePayload));
     planBusy = 'create';
-    const res = await fetch('/api/posts', { method: 'POST', credentials: 'include', body: fd });
-    planBusy = '';
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      planError = j?.error?.message || `Gagal simpan rencana (${res.status})`; return;
+    try {
+      if (editingPlanId) {
+        await api(`/api/posts/${editingPlanId}`, { method: 'PATCH', body: fd });
+      } else {
+        await api('/api/posts', { method: 'POST', body: fd });
+      }
+    } catch (err: any) {
+      planBusy = '';
+      planError = err?.message || 'Gagal simpan rencana';
+      return;
     }
+    planBusy = '';
+    editingPlanId = null;
     await loadEvents();
     closePlanModal();
   }
@@ -348,27 +470,89 @@
     const fd = new FormData();
     fd.append('planStatus', next);
     fd.append('completedAt', next === 'done' ? new Date().toISOString() : '');
-    const res = await fetch(`/api/posts/${ev.id}`, { method: 'PATCH', credentials: 'include', body: fd });
+    try {
+      await api(`/api/posts/${ev.id}`, { method: 'PATCH', body: fd });
+    } catch {
+      planBusy = '';
+      alert('Gagal ubah status');
+      return;
+    }
     planBusy = '';
-    if (!res.ok) { alert('Gagal ubah status'); return; }
     await loadEvents();
   }
 
   async function postPlanToFeed(ev: Ev) {
     planBusy = `feed:${ev.id}`;
-    const res = await fetch(`/api/posts/${ev.id}/to-feed`, { method: 'POST', credentials: 'include' });
-    planBusy = '';
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      alert(j?.error?.message || 'Gagal post ke feed');
+    try {
+      await api(`/api/posts/${ev.id}/to-feed`, { method: 'POST' });
+    } catch (err: any) {
+      planBusy = '';
+      alert(err?.message || 'Gagal post ke feed');
       return;
     }
+    planBusy = '';
     await loadEvents();
   }
 
   function planChecklistDone(ev: Ev) {
     const list = ev.checklist || [];
     return list.filter((c: any) => c.done).length;
+  }
+
+  // ---- Member filter ----
+  function toggleUserFilter(userId: string | null) {
+    filteredUserId = filteredUserId === userId ? null : userId;
+  }
+
+  // ---- Daily detail modal ----
+  async function openDayModal(date: Date) {
+    dayModalDate = new Date(date);
+    selectedDate = new Date(date);
+    currentDate = new Date(date);
+    miniDate = new Date(date);
+    dayModalEvents = eventsOn(fmt(date));
+    dayModalFeedPosts = {};
+    dayModalLoading = true;
+    dayModalOpen = true;
+    closeSidebar();
+
+    // Fetch feed post details for events with trackFromPost
+    const feedIds = dayModalEvents.filter(e => e.trackFromPost).map(e => e.trackFromPost!);
+    await Promise.all(feedIds.map(async (id) => {
+      try {
+        const res = await fetch(`/api/feed/${id}`, { credentials: 'include' });
+        if (res.ok) {
+          const json = await res.json();
+          const fp = json.data || json;
+          dayModalFeedPosts = { ...dayModalFeedPosts, [id]: fp };
+        }
+      } catch {}
+    }));
+    dayModalLoading = false;
+  }
+
+  function closeDayModal() {
+    dayModalOpen = false;
+    dayModalDate = null;
+    dayModalEvents = [];
+    dayModalFeedPosts = {};
+    dayModalLoading = false;
+  }
+
+  function formatDateID(date: Date): string {
+    return `${DAYS_ID[date.getDay()]}, ${date.getDate()} ${MONTHS_ID[date.getMonth()]} ${date.getFullYear()}`;
+  }
+
+  function formatTime12(h?: string | null): string {
+    if (!h) return '';
+    const m = h.match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return h;
+    let hh = parseInt(m[1], 10);
+    const mm = m[2];
+    const ampm = hh >= 12 ? 'PM' : 'AM';
+    if (hh === 0) hh = 12;
+    else if (hh > 12) hh -= 12;
+    return `${hh}:${mm} ${ampm}`;
   }
 </script>
 
@@ -381,26 +565,28 @@
   <div class="calendar-page">
     <header class="calendar-toolbar">
       <div class="toolbar-left">
-        <button class="toolbar-btn sidebar-toggle" onclick={toggleSidebar} aria-label="Toggle sidebar">☰</button>
-        {#if mode === 'planning'}
-          <button class="btn-primary" onclick={() => openPlanModal(todayISO())}><span>+ Tambah Rencana</span></button>
-        {:else}
-          <button class="btn-primary" disabled title="Buat rencana di Planning Mode"><span>+ New event</span></button>
-        {/if}
-      </div>
-      <div class="toolbar-center">
         <div class="mode-toggle">
           <button class="mode-btn" class:active={mode === 'calendar'} onclick={() => mode = 'calendar'}>Calendar View</button>
           <button class="mode-btn" class:active={mode === 'planning'} onclick={() => mode = 'planning'}>Planning Mode</button>
         </div>
+      </div>
+      <div class="toolbar-center">
         {#if mode === 'calendar'}
-          {#each ['day','workweek','week','month'] as v}
-            <button class="view-btn" data-icon={v === 'day' ? '📅' : v === 'workweek' ? '💼' : v === 'week' ? '📆' : '🗓️'} class:active={currentView === v} onclick={() => switchView(v)}>{v === 'workweek' ? 'Work week' : v[0].toUpperCase() + v.slice(1)}</button>
+          {#each ['day','week','month'] as v}
+            <button class="view-btn" class:active={currentView === v} onclick={() => switchView(v)}>
+              {v[0].toUpperCase() + v.slice(1)}
+            </button>
           {/each}
         {/if}
       </div>
       <div class="toolbar-right">
-        <button class="toolbar-btn" onclick={() => window.print()}><span>Print</span></button>
+        {#if allMembers.length > 0}
+          <span class="filter-badge" class:active={filteredUserId !== null}>
+            {filteredUserId
+              ? (() => { const m = allMembers.find(x => x.userId === filteredUserId); return m ? m.displayName : 'Filtered'; })()
+              : 'Semua'}
+          </span>
+        {/if}
       </div>
     </header>
 
@@ -426,6 +612,23 @@
             {/each}
           </div>
         </div>
+
+        {#if allMembers.length > 0}
+          <div class="member-legend">
+            <h4>Member &amp; Warna Bintang</h4>
+            <button class="legend-filter-btn" class:active={filteredUserId === null} onclick={() => toggleUserFilter(null)}>Semua</button>
+            {#each allMembers as m}
+              <button
+                class="legend-member" class:active={filteredUserId === m.userId}
+                onclick={() => toggleUserFilter(m.userId)}
+                style="--user-color: {m.color}"
+              >
+                <span class="legend-star" style="color: var(--user-color)">★</span>
+                <span class="legend-name">{m.displayName}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
       </aside>
 
       <main class="calendar-main">
@@ -434,7 +637,7 @@
             <button class="nav-btn" onclick={goToday}>Today</button>
             <button class="nav-btn-icon" onclick={() => navDate(-1)}>‹</button>
             <button class="nav-btn-icon" onclick={() => navDate(1)}>›</button>
-            <div class="current-month">{navTitle}</div>
+            <div class="current-month" style="min-width: 160px;">{navTitle}</div>
           </div>
         </div>
 
@@ -454,29 +657,36 @@
                     <div class="day-events">
                       {#each [0,1,2,3] as _}<div class="skeleton-loading" aria-hidden="true"></div>{/each}
                     </div>
-                  {:else if eventsOn(c.key).length}
-                    <div class="day-events">
-                      {#each eventsOn(c.key).slice(0,3) as ev}
-                        <div class="event-item" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
-                          {#if ev.startTime}<span class="event-time">{ev.startTime}</span>{/if}
-                          {#if ev.trackFromPost}<span class="event-badge" title="Tertaut ke feed">●</span>{/if}
-                          <span class="event-name">{ev.title}</span>
-                        </div>
-                      {/each}
-                      {#if eventsOn(c.key).length > 3}
-                        <div class="more-events">+{eventsOn(c.key).length - 3} more</div>
-                      {/if}
-                    </div>
-                  {:else if mode === 'planning'}
-                    <div class="day-events">
-                      <div class="add-plan-hint">+ Tambah rencana</div>
-                    </div>
+                  {:else}
+                    {#if eventsOn(c.key).length}
+                      <div class="day-events">
+                        {#each eventsOn(c.key).slice(0, 8) as ev}
+                          <span
+                            class="star-indicator"
+                            style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}"
+                            title={ev.isPlan ? (ev.title + ' (Rencana)') : (ev.title + ' (Feed)')}
+                            onclick={(e) => { e.stopPropagation(); openEvent(ev, e); }}
+                          >
+                            {ev.isPlan ? '☆' : '★'}
+                          </span>
+                        {/each}
+                        {#if eventsOn(c.key).length > 8}
+                          <button class="more-badge" onclick={(e) => { e.stopPropagation(); onCellClick(c.date); }}>
+                            +{eventsOn(c.key).length - 8}
+                          </button>
+                        {/if}
+                      </div>
+                    {:else if mode === 'planning'}
+                      <div class="day-events">
+                        <div class="add-plan-hint">+ Rencana</div>
+                      </div>
+                    {/if}
                   {/if}
                 </div>
               {/each}
             </div>
           </div>
-        {:else if currentView === 'week' || currentView === 'workweek'}
+        {:else if currentView === 'week'}
           <div class="week-view">
             <div class="week-header">
               <div class="week-day-header empty-corner"></div>
@@ -497,11 +707,14 @@
                   {:else if getDayAllDayEvents(d).length}
                     {#each getDayAllDayEvents(d) as ev}
                       <div class="event-item mini allday" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                        <span class="star-indicator" style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}">
+                          {ev.isPlan ? '☆' : '★'}
+                        </span>
                         <span class="event-name">{ev.title}</span>
                       </div>
                     {/each}
                   {:else if mode === 'planning'}
-                    <div class="add-plan-hint">+ Tambah rencana</div>
+                    <div class="add-plan-hint">+ Rencana</div>
                   {/if}
                 </div>
               {/each}
@@ -517,8 +730,10 @@
                     {:else if getEventsForHour(d, hour).length}
                       {#each getEventsForHour(d, hour) as ev}
                         <div class="event-item mini timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
-                          {#if ev.startTime}<span class="event-time">{ev.startTime}</span>{/if}
-                          {#if ev.trackFromPost}<span class="event-badge" title="Tertaut ke feed">●</span>{/if}
+                          <span class="star-indicator" style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}">
+                            {ev.isPlan ? '☆' : '★'}
+                          </span>
+                          <span class="event-time">{ev.startTime}</span>
                           <span class="event-name">{ev.title}</span>
                         </div>
                       {/each}
@@ -534,11 +749,6 @@
           <div class="day-view">
             <div class="day-header">
               <div class="day-title">{DAYS[currentDate.getDay()]}, {MONTHS[currentDate.getMonth()]} {currentDate.getDate()}, {currentDate.getFullYear()}</div>
-              {#if mode === 'planning'}
-                <button class="btn-primary mini" onclick={() => openPlanModal(fmt(currentDate))}>+ Tambah Rencana hari ini</button>
-              {:else}
-                <button class="btn-primary mini" disabled>+ Event hari ini</button>
-              {/if}
             </div>
 
             <div class="day-allday-row">
@@ -547,12 +757,14 @@
                 {#if loading}
                   <div class="event-item skeleton-loading" aria-hidden="true"></div>
                 {:else if getDayAllDayEvents(currentDate).length === 0}
-                  <span class="allday-placeholder">{mode === 'planning' ? '+ Klik untuk tambah rencana' : 'Tidak ada event harian'}</span>
+                  <span class="allday-placeholder">Tidak ada event</span>
                 {:else}
                   {#each getDayAllDayEvents(currentDate) as ev}
                     <div class="event-item allday" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                      <span class="star-indicator" style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}">
+                        {ev.isPlan ? '☆' : '★'}
+                      </span>
                       <span class="event-name">{ev.title}</span>
-                      {#if ev.rating}<span class="event-rating">{"★".repeat(Math.min(ev.rating, 5))}</span>{/if}
                     </div>
                   {/each}
                 {/if}
@@ -567,11 +779,31 @@
                     <div class="event-item skeleton-loading" aria-hidden="true"></div>
                   {:else if getEventsForHour(currentDate, hour).length}
                     {#each getEventsForHour(currentDate, hour) as ev}
-                      <div class="event-item timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
-                        <span class="event-time">{ev.startTime}{ev.endTime ? ' – ' + ev.endTime : ''}</span>
-                        <span class="event-name">{ev.title}</span>
-                        {#if ev.rating}<span class="event-rating">{"★".repeat(Math.min(ev.rating, 5))}</span>{/if}
-                      </div>
+                      {#if ev.isPlan && ev.schedule?.length}
+                        {#each ev.schedule as s}
+                          {#if s.startTime}
+                            {@const startH = getEventHour(s.startTime)}
+                            {@const endH = s.endTime ? getEventHour(s.endTime) : startH}
+                            {#if startH !== null && hour >= startH && hour <= (endH ?? startH)}
+                              <div class="event-item timed schedule-item" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                                <span class="star-indicator" style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}">
+                                  {ev.isPlan ? '☆' : '★'}
+                                </span>
+                                <span class="schedule-time-badge">{s.startTime}</span>
+                                <span class="schedule-activity">{s.activity || ev.title}</span>
+                              </div>
+                            {/if}
+                          {/if}
+                        {/each}
+                      {:else}
+                        <div class="event-item timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                          <span class="star-indicator" style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}">
+                            {ev.isPlan ? '☆' : '★'}
+                          </span>
+                          <span class="event-time">{ev.startTime}{ev.endTime ? ' – ' + ev.endTime : ''}</span>
+                          <span class="event-name">{ev.title}</span>
+                        </div>
+                      {/if}
                     {/each}
                   {:else if mode === 'planning'}
                     <div class="add-plan-hint">+</div>
@@ -696,11 +928,11 @@
     <div class="modal-backdrop" onclick={closePlanModal}></div>
     <div class="modal-dialog plan-modal">
       <div class="modal-header">
-        <h3>Tambah Rencana</h3>
+        <h3>{editingPlanId ? 'Edit Rencana' : 'Tambah Rencana'}</h3>
         <button class="modal-close" onclick={closePlanModal}>×</button>
       </div>
       <form class="modal-body" onsubmit={submitPlan}>
-        {#if planError}<p class="form-error">{planError}</p>{/if}
+        {#if planError}<p class="plan-error">{planError}</p>{/if}
         <div class="form-group">
           <label>Tanggal</label>
           <input type="date" class="form-control" bind:value={planDate} readonly />
@@ -724,24 +956,22 @@
           <textarea class="form-control" rows="3" bind:value={planForm.content} placeholder="Detail, referensi, atau ide..."></textarea>
         </div>
         <div class="form-group">
-          <label>Checklist</label>
-          <div class="checklist-input">
-            {#each planForm.checklist as item, i}
-              <div class="check-row">
-                <label class="check-label">
-                  <input type="checkbox" bind:checked={item.done} />
-                </label>
-                <input class="form-control" bind:value={item.text} placeholder="Item" />
-                <button type="button" class="icon-btn" onclick={() => removeCheckItem(i)} aria-label="Hapus item">×</button>
+          <label>Jadwal Kegiatan</label>
+          <div class="schedule-input">
+            {#each planForm.schedule as item, i}
+              <div class="schedule-row">
+                <input type="time" class="form-control time-input w-32 shrink-0 rounded-lg border-slate-200 text-sm" bind:value={item.startTime} placeholder="07:01" />
+                <input type="text" class="form-control flex-1 min-w-0 rounded-lg border-slate-200 text-sm" bind:value={item.activity} placeholder="Mis. Ketemu di sini / Sarapan pagi" />
+                <button type="button" class="icon-btn" onclick={() => removeScheduleItem(i)} aria-label="Hapus baris jadwal">×</button>
               </div>
             {/each}
-            <button type="button" class="add-item-btn" onclick={addCheckItem}>+ Tambah item</button>
+            <button type="button" class="add-item-btn" onclick={addScheduleItem}>+ Tambah jadwal</button>
           </div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn-secondary" onclick={closePlanModal}>Batal</button>
-          <button type="submit" class="btn-primary plan-submit" disabled={planBusy === 'create'}>
-            {planBusy === 'create' ? 'Menyimpan...' : 'Simpan rencana'}
+          <button type="submit" class="btn-primary plan-submit" disabled={planBusy === 'create' || planBusy === 'update'}>
+            {planBusy ? 'Menyimpan...' : (editingPlanId ? 'Simpan perubahan' : 'Simpan rencana')}
           </button>
         </div>
       </form>
@@ -749,17 +979,158 @@
   </div>
 {/if}
 
-<style>
-  .cal-app { height: 100%; display: flex; flex-direction: column; background: var(--bg); flex: 1; }
+{#if dayModalOpen}
+  <div class="modal day-modal">
+    <div class="modal-backdrop" onclick={closeDayModal}></div>
+    <div class="modal-dialog day-modal-dialog">
+      <div class="modal-header">
+        <h3>{dayModalDate ? formatDateID(dayModalDate) : 'Detail Hari'}</h3>
+        <span class="event-count">{dayModalEvents.length} aktivitas</span>
+        <button class="modal-close" onclick={closeDayModal}>×</button>
+      </div>
+      <div class="modal-body day-modal-body">
+        {#if dayModalLoading}
+          <div class="day-modal-loading">Memuat detail...</div>
+        {:else if dayModalEvents.length === 0}
+          <div class="day-modal-empty">
+            <p>Tidak ada aktivitas pada tanggal ini.</p>
+            {#if mode === 'planning'}
+              <button class="btn-primary mini" onclick={() => { closeDayModal(); if (dayModalDate) openPlanModal(fmt(dayModalDate)); }}>
+                + Tambah Rencana
+              </button>
+            {/if}
+          </div>
+        {:else}
+          <div class="day-event-list">
+            {#each dayModalEvents as ev}
+              <div class="day-event-item">
+                <div class="day-event-header">
+                  <span
+                    class="day-event-star"
+                    style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}"
+                  >
+                    {ev.isPlan ? '☆' : '★'}
+                  </span>
+                  <div class="day-event-author">
+                    {#if ev.avatarUrl}
+                      <img class="day-event-avatar" src={ev.avatarUrl} alt={ev.displayName || ev.username || ''} />
+                    {:else if ev.userId}
+                      <img class="day-event-avatar" src={"/api/users/avatar/" + ev.userId} alt={ev.displayName || ev.username || ''} />
+                    {/if}
+                    <span class="day-event-name">{ev.displayName || ev.username || 'Unknown'}</span>
+                  </div>
+                </div>
+                {#if ev.startTime && !ev.allDay}
+                  <div class="day-event-time">{formatTime12(ev.startTime)}{ev.endTime ? ' – ' + formatTime12(ev.endTime) : ''}</div>
+                {/if}
+                {#if ev.location}
+                  <div class="day-event-location">@{ev.location}</div>
+                {/if}
+                {#if ev.trackFromPost && dayModalFeedPosts[ev.trackFromPost]}
+                  {@const fp = dayModalFeedPosts[ev.trackFromPost]}
+                    {#if fp.content}
+                      <div class="day-event-content">{fp.content}</div>
+                    {/if}
+                    {#if fp.photos?.length}
+                      <div class="day-event-photos">
+                        {#each fp.photos.slice(0, 3) as src}
+                          <img src={src} alt="Momen" />
+                        {/each}
+                      </div>
+                    {/if}
+                    {#if fp.placeMention || fp.placeName}
+                      <div class="day-event-place">
+                        {#if fp.placeMention}@{fp.placeMention}{/if}
+                        {#if fp.placeName && fp.placeMention !== fp.placeName} · {fp.placeName}{/if}
+                      </div>
+                    {/if}
+                    <a href={`/feed?post=${fp.id}`} class="day-event-link" target="_blank">Buka postingan &rarr;</a>
+                {:else}
+                  {#if ev.content}
+                    <div class="day-event-content">{ev.content}</div>
+                  {/if}
+                  {#if ev.photos?.length}
+                    <div class="day-event-photos">
+                      {#each ev.photos.slice(0, 3) as src}
+                        <img src={src} alt="Foto" />
+                      {/each}
+                    </div>
+                  {/if}
+                  {#if ev.isPlan && ev.schedule?.length}
+                    <div class="day-event-schedule">
+                      {#each ev.schedule as item}
+                        <div class="schedule-rundown">
+                          {#if item.startTime}
+                            <span class="schedule-time-badge">{item.startTime}</span>
+                          {/if}
+                          {#if item.activity}
+                            <span class="schedule-activity">{item.activity}</span>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {:else if ev.isPlan && ev.checklist?.length}
+                    <div class="day-event-checklist">
+                      {#each ev.checklist as item}
+                        <div class="check-item">
+                          <input type="checkbox" checked={item.done} disabled />
+                          <span class:done={item.done}>{item.text}</span>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                {/if}
+                <div class="day-event-footer">
+                  {#if ev.isPlan && ev.planStatus}
+                    <span class="plan-status" class:done={ev.planStatus === 'done'}>
+                      {ev.planStatus === 'done' ? '✓ Selesai' : 'Rencana'}
+                    </span>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}<style>
+  .cal-app { height: 100%; display: flex; flex-direction: column; background: var(--bg); flex: 1; min-height: 0; }
+
+  :global(main.full-screen:has(.cal-app)) {
+    height: calc(100dvh - 62px);
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+
+  @media (max-width: 900px) {
+    :global(main.full-screen:has(.cal-app)) {
+      height: calc(100dvh - 56px);
+    }
+  }
+
   .form-error { color: var(--accent); font-size: 13px; margin-bottom: 8px; font-weight: 600; }
 
-  /* ===== Hub App redesign: blue accent, card container ===== */
+  /* Plan modal error — red warning card above the Tanggal field */
+  .plan-error {
+    color: #dc2626;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 500;
+    margin-bottom: 12px;
+  }
+
+  /* ===== Calendar page container ===== */
   .calendar-page {
     width: 100%;
     max-width: 1280px;
     margin: 0 auto;
     padding: 24px;
     height: 100%;
+    min-height: 0;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -772,9 +1143,36 @@
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     overflow: hidden;
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
   }
+
+  .calendar-layout { min-height: 0; }
+
+  /* Fixed-height calendar container — grid renders instantly, no layout shift */
+  .calendar-main {
+    flex: 1;
+    overflow: hidden;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ===== Toolbar (simplified) ===== */
+  .calendar-toolbar {
+    background: #fff;
+    border-bottom: 1px solid #f1f5f9;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .toolbar-left { display: flex; align-items: center; gap: 8px; }
+  .toolbar-center { display: flex; align-items: center; gap: 4px; }
+  .toolbar-right { display: flex; align-items: center; gap: 8px; }
 
   .mode-toggle {
     display: flex;
@@ -804,120 +1202,336 @@
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
   }
 
-  .event-badge {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #2563eb;
-    margin-right: 4px;
-    flex-shrink: 0;
+  .view-btn {
+    background: transparent;
+    border: 1px solid #e2e8f0;
+    padding: 5px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #64748b;
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s;
   }
 
-  .calendar-toolbar {
-    background: #fff;
-    border-bottom: 1px solid #f1f5f9;
-  }
+  .view-btn:hover { background: #f8fafc; color: #334155; }
 
-  .calendar-toolbar .btn-primary:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  /* Soft slate grid lines across views */
-  .calendar-layout :global(.calendar-grid),
-  .calendar-layout :global(.week-grid),
-  .calendar-layout :global(.day-grid),
-  .calendar-layout :global(.week-header),
-  .calendar-layout :global(.day-header),
-  .calendar-layout :global(.calendar-day),
-  .calendar-layout :global(.week-day-header),
-  .calendar-layout :global(.time-slot),
-  .calendar-layout :global(.hour-cell),
-  .calendar-layout :global(.week-allday-cell),
-  .calendar-layout :global(.allday-cell) {
-    border-color: #f1f5f9;
-  }
-
-  .calendar-layout :global(.week-day-header.today .week-day-date),
-  .calendar-layout :global(.day-header) {
+  .view-btn.active {
+    background: #eff6ff;
     color: #1d4ed8;
+    border-color: #bfdbfe;
   }
 
-  /* Fixed-height calendar container — grid renders instantly, no layout shift */
-  .calendar-main {
-    flex: 1;
-    overflow: auto;
-    min-height: 650px;
+  .filter-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: #1d4ed8;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    padding: 4px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
   }
 
-  .month-view { flex: 1; min-height: 650px; }
+  .filter-badge.active { background: #dbeafe; }
 
-  .calendar-grid {
+  /* ===== Mini Calendar ===== */
+  .mini-calendar {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 16px;
+  }
+
+  .mini-calendar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .mini-month-display { font-size: 13px; font-weight: 600; color: #334155; }
+
+  .mini-nav-btn {
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    color: #64748b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mini-nav-btn:hover { background: #dbeafe; color: #1d4ed8; }
+
+  .mini-weekdays {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
     gap: 0;
+    margin-bottom: 4px;
+  }
+
+  .mini-weekday { font-size: 10px; color: #94a3b8; text-align: center; font-weight: 600; }
+
+  .mini-dates {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 1px;
+  }
+
+  .mini-date {
+    font-size: 11px;
+    color: #334155;
+    padding: 4px 0;
+    text-align: center;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.1s;
+  }
+
+  .mini-date:hover { background: #f1f5f9; }
+  .mini-date.other-month { color: #cbd5e1; }
+  .mini-date.today { color: #1d4ed8; font-weight: 700; }
+  .mini-date.selected { background: #2563eb; color: #fff; }
+  .mini-date.selected:hover { background: #1d4ed8; }
+
+  /* ===== Member legend (sidebar) ===== */
+  .member-legend {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 12px;
+  }
+
+  .member-legend h4 {
+    font-size: 12px;
+    font-weight: 700;
+    color: #334155;
+    margin: 0 0 8px 0;
+  }
+
+  .legend-filter-btn {
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    color: #64748b;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    margin-bottom: 8px;
+    width: 100%;
+    transition: all 0.1s;
+  }
+
+  .legend-filter-btn:hover { background: #dbeafe; color: #1d4ed8; }
+  .legend-filter-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+
+  .legend-member {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: transparent;
+    border: none;
+    padding: 4px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    width: 100%;
+    transition: background 0.1s;
+    font-size: 11px;
+  }
+
+  .legend-member:hover { background: #f1f5f9; }
+  .legend-member.active { background: #eff6ff; }
+
+  .legend-star {
+    font-size: 14px;
+    line-height: 1;
+    color: var(--user-color);
+  }
+
+  .legend-name {
+    color: #334155;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ===== Calendar header/nav ===== */
+  .calendar-header {
+    padding: 8px 16px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .calendar-nav { display: flex; align-items: center; gap: 8px; }
+
+  .nav-btn {
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.1s;
+  }
+
+  .nav-btn:hover { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; }
+
+  .nav-btn-icon {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    color: #64748b;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.1s;
+  }
+
+  .nav-btn-icon:hover { background: #f8fafc; color: #1d4ed8; border-color: #bfdbfe; }
+
+  .current-month {
+    font-size: 14px;
+    font-weight: 600;
+    color: #334155;
+    margin-left: 8px;
+  }
+
+  /* ===== Month view ===== */
+  .month-view {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .weekday-headers {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    flex: 0 0 auto;
+  }
+
+  .weekday-header {
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
+    padding: 6px 4px;
+    border-top: 1px solid #f1f5f9;
+    border-left: 1px solid #f1f5f9;
+  }
+
+  .weekday-header:first-child { border-left: none; }
+
+  .calendar-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    grid-auto-rows: minmax(0, 1fr);
   }
 
   .calendar-day {
+    min-height: 0;
+    height: auto;
     border-left: 1px solid #f1f5f9;
     border-top: 1px solid #f1f5f9;
-    padding: 8px 6px;
-    min-height: 115px;
-    height: 115px;
+    padding: 4px 6px;
     cursor: pointer;
     display: flex;
     flex-direction: column;
-    transition: background 0.15s;
     overflow: hidden;
     position: relative;
+    transition: background 0.15s;
   }
 
   .calendar-day:hover { background: #f8fafc; }
-
   .calendar-day.other-month { background: #f8fafc; color: #94a3b8; }
+  .calendar-day.today { background: #eff6ff; }
+  .calendar-day.selected { background: #eff6ff; box-shadow: inset 0 0 0 2px #93c5fd; }
 
   .day-number {
-    font-size: 13px;
+    font-size: 12px;
     color: #334155;
     font-weight: 500;
-    padding: 4px 6px;
+    padding: 2px 6px;
     display: inline-block;
     align-self: flex-start;
     z-index: 1;
+    flex-shrink: 0;
   }
 
   .calendar-day.other-month .day-number { color: #94a3b8; }
-
-  .calendar-day.today { background: #eff6ff; }
 
   .calendar-day.today .day-number {
     background: #2563eb;
     color: #fff;
     border-radius: 50%;
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 0;
-  }
-
-  .calendar-day.selected {
-    background: #eff6ff;
-    box-shadow: inset 0 0 0 2px #93c5fd;
+    font-size: 11px;
   }
 
   .day-events {
-    margin-top: 6px;
+    margin-top: 4px;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: wrap;
     gap: 3px;
     overflow: hidden;
     flex: 1;
     min-height: 0;
+    align-items: flex-start;
   }
 
+  /* ===== Star indicators ===== */
+  .star-indicator {
+    font-size: 14px;
+    line-height: 1;
+    display: inline-block;
+    flex-shrink: 0;
+    transition: transform 0.1s;
+  }
+
+  .star-indicator:hover { transform: scale(1.3); }
+
+  .star-indicator:empty::after { content: '★'; }
+
+  /* ===== More badge ===== */
+  .more-badge {
+    background: #f1f5f9;
+    border: none;
+    color: #64748b;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 999px;
+    cursor: pointer;
+    margin-left: 2px;
+    transition: background 0.1s;
+  }
+
+  .more-badge:hover { background: #dbeafe; color: #1d4ed8; }
+
+  /* ===== Event items (week/day views) ===== */
   .event-item {
     background: #eff6ff;
     border-left: 3px solid #2563eb;
@@ -935,40 +1549,16 @@
     gap: 6px;
   }
 
-  .event-item:hover { background: #dbeafe; transform: translateY(-1px); }
-
+  .event-item:hover { background: #dbeafe; }
   .event-item.mini { font-size: 11px; padding: 2px 6px; border-radius: 4px; }
-
-  .event-item.allday {
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    border-left: 3px solid #2563eb;
-    font-weight: 500;
-  }
-
-  .event-item.timed {
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    border-left: 3px solid #2563eb;
-  }
+  .event-item.allday { background: #eff6ff; border: 1px solid #bfdbfe; border-left: 3px solid #2563eb; font-weight: 500; }
+  .event-item.timed { background: #eff6ff; border: 1px solid #bfdbfe; border-left: 3px solid #2563eb; }
 
   .event-time { font-size: 10px; color: #1d4ed8; font-weight: 600; white-space: nowrap; }
 
   .event-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 
-  .event-rating { color: #2563eb; font-size: 10px; margin-left: auto; letter-spacing: 1px; }
-
-  .more-events {
-    font-size: 11px;
-    color: #64748b;
-    padding: 2px 6px;
-    background: #f1f5f9;
-    border-radius: 999px;
-    align-self: flex-start;
-    cursor: default;
-  }
-
-  /* Add plan hint in empty cells (planning mode) */
+  /* ===== Add plan hint ===== */
   .add-plan-hint {
     font-size: 11px;
     color: #94a3b8;
@@ -978,15 +1568,11 @@
     align-self: flex-start;
     cursor: pointer;
     transition: all 0.15s;
-    opacity: 0;
   }
-  .calendar-day:hover .add-plan-hint,
-  .week-allday-cell:hover .add-plan-hint,
-  .hour-cell:hover .add-plan-hint,
-  .allday-cell:hover .add-plan-hint { opacity: 1; }
+
   .add-plan-hint:hover { background: #dbeafe; color: #1d4ed8; }
 
-  /* Skeleton loading */
+  /* ===== Skeleton loading ===== */
   .skeleton-loading {
     height: 14px;
     background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
@@ -995,24 +1581,409 @@
     border-radius: 4px;
     margin: 2px 0;
   }
+
   @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 
-  /* Week / day fixed heights */
-  .week-view { flex: 1; min-height: 650px; overflow: auto; }
-  .week-header { min-height: 60px; }
-  .week-grid { flex: 1; min-height: 550px; }
-  .week-allday-row { min-height: 60px; }
-  .week-allday-cell { min-height: 50px; padding: 4px; }
-  .hour-cell { min-height: 42px; padding: 4px; }
-  .time-slot { width: 60px; flex-shrink: 0; padding: 4px 8px; font-size: 11px; color: #64748b; }
+  /* ===== Week view ===== */
+  .week-view {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
 
-  .day-view { flex: 1; min-height: 650px; overflow: auto; }
-  .day-header { padding: 12px 16px; }
-  .day-allday-row { min-height: 50px; }
-  .allday-cell { min-height: 40px; padding: 8px; }
-  .day-grid { flex: 1; min-height: 550px; }
+  .week-header {
+    flex: 0 0 60px;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+    grid-template-rows: 60px;
+  }
 
-  /* ===== Review Modal ===== */
+  .week-day-header {
+    text-align: center;
+    padding: 6px 2px;
+    border-top: 1px solid #f1f5f9;
+    border-left: 1px solid #f1f5f9;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .week-day-header.empty-corner { border-top: 1px solid #f1f5f9; border-left: none; }
+
+  .week-day-header.clickable { cursor: pointer; }
+  .week-day-header.clickable:hover { background: #f8fafc; }
+  .week-day-header.today { background: #eff6ff; }
+  .week-day-header.today .week-day-date { background: #2563eb; color: #fff; }
+
+  .week-day-name { font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; }
+  .week-day-date {
+    margin-top: 4px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #334155;
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  .week-allday-row {
+    flex: 0 0 60px;
+    min-height: 0;
+    height: 60px;
+    display: grid;
+    grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+    grid-template-rows: 60px;
+  }
+
+  .allday-slot {
+    text-align: center;
+    font-size: 11px;
+    color: #64748b;
+    padding: 4px 8px;
+    border-left: none;
+  }
+
+  .week-allday-cell {
+    min-height: 50px;
+    padding: 4px;
+    min-width: 0;
+    border-top: 1px solid #f1f5f9;
+    border-left: 1px solid #f1f5f9;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    overflow: hidden;
+  }
+
+  .week-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+    grid-auto-rows: 42px;
+  }
+
+  .hour-cell {
+    min-height: 42px;
+    padding: 4px;
+    min-width: 0;
+    border-top: 1px solid #f1f5f9;
+    border-left: 1px solid #f1f5f9;
+  }
+
+  .hour-cell:hover { background: #f8fafc; }
+
+  .time-slot {
+    width: 60px;
+    flex-shrink: 0;
+    padding: 4px 8px;
+    font-size: 11px;
+    color: #64748b;
+    text-align: right;
+  }
+
+  /* ===== Day view ===== */
+  .day-view {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .day-header {
+    flex: 0 0 auto;
+    padding: 12px 16px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .day-title { font-size: 16px; font-weight: 600; color: #334155; }
+
+  .day-allday-row {
+    flex: 0 0 50px;
+    min-height: 0;
+    height: 50px;
+    display: grid;
+    grid-template-columns: 60px 1fr;
+    grid-template-rows: 50px;
+    border-top: 1px solid #f1f5f9;
+  }
+
+  .allday-slot { text-align: center; border-left: none; }
+
+  .allday-cell {
+    min-height: 40px;
+    padding: 8px;
+    min-width: 0;
+    border-left: 1px solid #f1f5f9;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+  }
+
+  .allday-cell:hover { background: #f8fafc; }
+  .allday-placeholder { font-size: 12px; color: #94a3b8; }
+
+  .day-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: 60px 1fr;
+    grid-auto-rows: 42px;
+  }
+
+  /* ===== Modal ===== */
+  .modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.4);
+    backdrop-filter: blur(2px);
+  }
+
+  .modal-dialog {
+    position: relative;
+    background: #fff;
+    border-radius: 16px;
+    width: 100%;
+    max-width: 480px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15);
+    animation: modal-in 0.15s ease-out;
+  }
+
+  @keyframes modal-in {
+    from { transform: scale(0.95); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .modal-header h3 { font-size: 14px; font-weight: 600; color: #334155; margin: 0; }
+  .modal-close {
+    background: #f1f5f9;
+    border: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 16px;
+    color: #64748b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .modal-close:hover { background: #e2e8f0; }
+
+  .modal-body {
+    padding: 16px;
+    overflow-y: auto;
+    max-height: calc(90vh - 120px);
+  }
+
+  .modal-footer {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    align-items: center;
+    padding-top: 8px;
+    border-top: 1px solid #f1f5f9;
+    margin-top: 8px;
+  }
+
+  .event-count { font-size: 12px; color: #64748b; font-weight: 600; }
+
+  /* ===== Daily detail modal ===== */
+  .day-modal-dialog { max-width: 520px; }
+
+  .day-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .day-modal-loading {
+    font-size: 12px;
+    color: #94a3b8;
+    text-align: center;
+    padding: 20px;
+  }
+
+  .day-modal-empty {
+    font-size: 12px;
+    color: #94a3b8;
+    text-align: center;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .day-event-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .day-event-item {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .day-event-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .day-event-star {
+    font-size: 18px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  .day-event-author {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .day-event-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .day-event-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: #334155;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .day-event-time {
+    font-size: 11px;
+    color: #1d4ed8;
+    font-weight: 600;
+  }
+
+  .day-event-location {
+    font-size: 11px;
+    color: #64748b;
+  }
+
+  .day-event-content {
+    font-size: 12px;
+    color: #475569;
+    white-space: pre-wrap;
+    line-height: 1.4;
+  }
+
+  .day-event-photos {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .day-event-photos img {
+    width: 60px;
+    height: 60px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid #e2e8f0;
+  }
+
+  .day-event-place {
+    font-size: 11px;
+    color: #1d4ed8;
+    font-weight: 600;
+  }
+
+  .day-event-link {
+    font-size: 11px;
+    color: #1d4ed8;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .day-event-link:hover { text-decoration: underline; }
+
+  .day-event-checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .check-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: #475569;
+  }
+
+  .check-item input { width: 14px; height: 14px; accent-color: #2563eb; }
+  .check-item.done { color: #94a3b8; text-decoration: line-through; }
+
+  .day-event-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .plan-status {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #64748b;
+  }
+
+  .plan-status.done { background: #dcfce7; color: #15803d; }
+
+  /* ===== Forms (existing) ===== */
   .review-modal { max-width: 520px; }
   .rating-group { margin-bottom: 16px; }
   .rating-group label { display: block; font-weight: 600; margin-bottom: 8px; color: var(--text); }
@@ -1034,16 +2005,14 @@
   .time-inputs label { font-size: 13px; font-weight: 500; color: var(--text-muted); }
   input[type="time"].form-control { padding: 10px 12px; font-size: 14px; }
 
-  /* ===== Plan Modal ===== */
   .plan-modal { max-width: 480px; }
   .plan-modal .modal-body { padding: 20px 24px; }
   .plan-modal .form-group { margin-bottom: 14px; }
   .plan-modal label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
-  .plan-modal .checklist-input { display: flex; flex-direction: column; gap: 6px; }
-  .plan-modal .check-row { display: flex; align-items: center; gap: 6px; }
-  .plan-modal .check-row .form-control { flex: 1; }
-  .plan-modal .check-label { display: flex; align-items: center; margin: 0; }
-  .plan-modal .check-label input { width: 18px; height: 18px; accent-color: #2563eb; }
+  .plan-modal .schedule-input { display: flex; flex-direction: column; gap: 6px; }
+  .plan-modal .schedule-row { display: flex; align-items: center; gap: 6px; }
+  .plan-modal .schedule-row .time-input { width: 128px; flex: 0 0 128px; padding: 8px 10px; font-size: 13px; border-radius: 10px; border: 1px solid #e2e8f0; }
+  .plan-modal .schedule-row input[type="text"].form-control { flex: 1 1 auto; min-width: 0; padding: 8px 10px; font-size: 13px; border-radius: 10px; border: 1px solid #e2e8f0; }
   .plan-modal .icon-btn {
     border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 8px;
     width: 34px; min-width: 34px; height: 34px; cursor: pointer; color: #64748b; font-size: 16px;
@@ -1057,13 +2026,32 @@
   .plan-modal .plan-submit { align-self: flex-start; margin-top: 2px; }
   .plan-modal .modal-footer { padding-top: 8px; border-top: 1px solid var(--border); margin-top: 8px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 
-  /* ===== Feed detail dialog ===== */
+  /* Schedule/rundown styles */
+  .day-event-schedule { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+  .schedule-rundown { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .schedule-time-badge {
+    background: #eff6ff; color: #1d4ed8; font-size: 10px; font-weight: 600;
+    padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  }
+  .schedule-activity { font-size: 12px; color: #334155; flex: 1; min-width: 0; }
+  .day-event-checklist { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+  .check-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #475569; }
+  .check-item input { width: 14px; height: 14px; accent-color: #2563eb; }
+  .check-item.done { color: #94a3b8; text-decoration: line-through; }
+
+  .event-item.timed.schedule-item { background: #f0f9ff; border-left-color: #0ea5e9; }
+  .schedule-item .schedule-time-badge { font-size: 10px; padding: 1px 6px; }
+  .schedule-item .schedule-activity { font-size: 11px; }
+
   .feed-detail-dialog { max-width: 460px; }
   .feed-detail-body { display: flex; flex-direction: column; gap: 12px; }
   .feed-detail-photos { display: flex; gap: 8px; flex-wrap: wrap; }
   .feed-detail-photos img {
-    width: 96px; height: 96px; object-fit: cover;
-    border-radius: 10px; border: 1px solid #e2e8f0;
+    width: 96px;
+    height: 96px;
+    object-fit: cover;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
   }
   .feed-detail-content { margin: 0; font-size: 14px; color: #0f172a; white-space: pre-wrap; }
   .feed-detail-meta { display: flex; gap: 8px; font-size: 12px; color: #64748b; flex-wrap: wrap; }
@@ -1071,24 +2059,68 @@
   .feed-detail-review { margin: 0; font-size: 13px; color: #475569; white-space: pre-wrap; }
   .feed-detail-actions { display: flex; gap: 8px; align-items: center; }
 
+  /* ===== Buttons ===== */
+  .btn-primary {
+    background: #2563eb;
+    color: #fff;
+    border: 1px solid #2563eb;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.1s;
+  }
+
+  .btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+  .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .btn-secondary {
+    background: #fff;
+    color: #334155;
+    border: 1px solid #e2e8f0;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.1s;
+  }
+
+  .btn-secondary:hover { background: #f8fafc; }
+  .btn-secondary.small { font-size: 11px; padding: 4px 8px; }
+
+  .btn-danger {
+    background: #fee2e2;
+    color: #dc2626;
+    border: 1px solid #fecaca;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.1s;
+  }
+
+  .btn-danger:hover { background: #fecaca; }
+
+  .btn-primary.mini { font-size: 11px; padding: 4px 10px; }
+
   /* ===== Mobile Responsive ===== */
   @media (max-width: 768px) {
+    .calendar-page { padding: 12px; }
+
     .calendar-toolbar {
-      height: auto;
       padding: 8px 12px;
       gap: 8px;
       flex-wrap: wrap;
     }
     .toolbar-left { order: 1; width: 100%; justify-content: flex-start; }
-    .toolbar-center { order: 3; width: 100%; justify-content: center; gap: 4px; }
-    .toolbar-right { order: 2; }
-    .btn-primary span { display: none; }
-    .btn-primary { padding: 8px; min-width: 44px; justify-content: center; }
-    .view-btn { padding: 6px 8px; font-size: 11px; min-height: 44px; }
-    .view-btn span { display: none; }
-    .view-btn::before { content: attr(data-icon); font-size: 14px; }
-    .toolbar-btn span { display: none; }
-    .toolbar-btn { padding: 8px; min-width: 44px; }
+    .toolbar-center { order: 2; width: 100%; justify-content: center; gap: 4px; }
+    .toolbar-right { order: 3; width: 100%; justify-content: flex-end; }
+
+    .mode-btn { padding: 4px 10px; font-size: 11px; }
+    .view-btn { padding: 5px 10px; font-size: 11px; }
 
     .calendar-sidebar {
       position: fixed;
@@ -1099,6 +2131,7 @@
       z-index: 200;
       box-shadow: var(--shadow-lg);
       transition: left 0.25s ease;
+      overflow-y: auto;
     }
     .calendar-sidebar.open { left: 0; }
     .sidebar-overlay {
@@ -1113,37 +2146,39 @@
     .sidebar-overlay.visible { opacity: 1; pointer-events: auto; }
 
     .calendar-layout { flex-direction: column; }
-    .calendar-main { width: 100%; min-height: 500px; }
+    .calendar-main { width: 100%; min-height: 0; }
 
-    .month-view { overflow-x: auto; min-height: 500px; }
+    .month-view { overflow-x: auto; min-height: 0; }
     .weekday-headers { min-width: 600px; }
-    .calendar-grid { min-width: 600px; }
+    .calendar-grid { flex: none; min-width: 600px; grid-auto-rows: auto; }
     .calendar-day { min-width: 85px; min-height: 70px; height: 70px; padding: 4px; }
     .day-number { font-size: 11px; padding: 2px 4px; }
     .calendar-day.today .day-number { width: 20px; height: 20px; font-size: 11px; }
+
+    .star-indicator { font-size: 12px; }
+    .more-badge { font-size: 9px; padding: 1px 4px; }
+
     .event-item { font-size: 10px; padding: 2px 6px; border-left-width: 2px; }
     .event-time { display: none; }
-    .more-events { font-size: 10px; padding: 1px 4px; }
     .add-plan-hint { font-size: 9px; padding: 1px 4px; opacity: 1; }
 
-    .week-view { overflow-x: auto; min-height: 500px; }
-    .week-header { min-width: 600px; }
+    .week-view { overflow: auto; min-height: 0; }
+    .week-header { min-width: 600px; min-height: 0; height: 60px; }
     .week-grid { min-width: 600px; min-height: 450px; }
     .week-day-header { min-width: 85px; padding: 6px 2px; }
     .week-day-name { font-size: 9px; }
     .week-day-date { font-size: 13px; }
     .week-day-header.today .week-day-date { width: 24px; height: 24px; font-size: 11px; }
     .time-slot { display: none; }
-    .week-allday-row { min-width: 600px; min-height: 50px; }
+    .week-allday-row { min-width: 600px; min-height: 0; height: 60px; }
     .week-allday-cell { min-width: 85px; padding: 3px; min-height: 30px; }
     .hour-cell { min-width: 85px; min-height: 38px; padding: 2px 4px; }
     .event-item.mini { font-size: 9px; padding: 1px 4px; }
 
-    .day-view { overflow-x: auto; min-height: 500px; }
+    .day-view { overflow: auto; min-height: 0; }
     .day-header { padding: 10px 12px; flex-wrap: wrap; gap: 8px; }
     .day-title { font-size: 16px; }
-    .btn-primary.mini { padding: 8px 12px; font-size: 12px; }
-    .day-allday-row { min-width: 320px; min-height: 40px; }
+    .day-allday-row { min-width: 320px; min-height: 0; height: 50px; }
     .allday-slot { display: none; }
     .allday-cell { min-width: 260px; padding: 6px 8px; min-height: 35px; }
     .day-grid { min-width: 320px; min-height: 450px; }
@@ -1183,18 +2218,25 @@
     .calendar-nav { gap: 8px; flex-wrap: wrap; }
     .current-month { font-size: 16px; margin-left: 0; }
     .nav-btn, .nav-btn-icon { min-height: 40px; }
+
+    .day-event-item { padding: 12px; }
+    .day-event-photos img { width: 80px; height: 80px; }
+    .day-event-modal-dialog { height: 90vh; max-height: 90vh; }
   }
 
   @media (max-width: 480px) {
     .calendar-toolbar { padding: 6px 8px; }
-    .btn-primary { padding: 6px; min-width: 40px; }
-    .view-btn { padding: 5px 6px; min-height: 40px; }
+    .mode-btn { padding: 4px 8px; font-size: 10px; }
+    .view-btn { padding: 4px 8px; font-size: 10px; }
     .calendar-sidebar { width: 100%; left: -100%; }
     .calendar-sidebar.open { left: 0; }
     .month-view, .week-view, .day-view { font-size: 12px; }
     .modal-dialog { height: 95vh; max-height: 95vh; border-radius: 12px 12px 0 0; }
     .modal-body { padding: 12px; }
     .form-control { padding: 10px; }
+
+    .day-event-photos img { width: 60px; height: 60px; }
+    .day-event-modal-dialog { height: 95vh; max-height: 95vh; }
   }
 
   @media (max-width: 768px) and (orientation: landscape) {

@@ -16,13 +16,17 @@ function refreshSession(): Promise<boolean> {
 }
 
 async function request(path: string, options: RequestInit = {}): Promise<any> {
+  // FormData bodies must keep the browser-generated multipart boundary,
+  // so never force a Content-Type header for them.
+  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const baseHeaders: Record<string, string> = isForm
+    ? { ...((options.headers as Record<string, string>) || {}) }
+    : { 'Content-Type': 'application/json', ...((options.headers as Record<string, string>) || {}) };
+
   const res = await fetch(`${BASE}${path}`, {
     ...options,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
+    headers: baseHeaders,
   });
 
   // Access token can expire while the page is open (or after a long-lived tab):
@@ -33,10 +37,7 @@ async function request(path: string, options: RequestInit = {}): Promise<any> {
       const retry = await fetch(`${BASE}${path}`, {
         ...options,
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(options.headers || {}),
-        },
+        headers: baseHeaders,
       } as RequestInit);
       if (retry.ok) return retry.json();
       if (retry.status !== 401) {
