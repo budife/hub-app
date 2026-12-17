@@ -1,51 +1,63 @@
 <script lang="ts">
   interface CollectionItem {
-    title: string;
+    name: string;
     description: string;
     href: string;
+    type: string;
     year?: number;
   }
 
-  // Koleksi app/project di luar hub (separate project). Tambah item di sini —
-  // isi sama tidak perlu diubah lagi, tinggal tambah link eksternal.
+  // Dummy data dulu. Nanti kamu kasih link — tinggal tambah di sini
+  // (name, description, href, type, year).
   const items: CollectionItem[] = [
-    // { title: 'Contoh Project', description: 'Deskripsi singkat', href: 'https://...', year: 2026 },
+    { name: 'hub-app', description: 'Personal social hub — feed, calendar, timeline, review, map, scrap book, collection', href: 'https://hub.budd.my.id/', type: 'Web App', year: 2026 },
+    { name: 'reqord', description: 'Request & campaign tracker with Google Drive scan + Supabase sync', href: 'https://reqord.budd.my.id/', type: 'Web App', year: 2026 },
+    { name: 'easy-absen', description: 'Attendance sheet with SheetJS + localStorage, no backend', href: 'https://easy-absen.budd.my.id/', type: 'Static App', year: 2026 },
+    { name: 'mkt-toolkit', description: 'Marketing toolkit — GitHub-only repo, no VPS deploy', href: 'https://github.com/budife/mkt-toolkit', type: 'Repo', year: 2026 },
   ];
 </script>
 
 <svelte:head>
   <title>Collection - Hub App</title>
-  <meta name="description" content="Koleksi project terpisah di luar hub-app" />
+  <meta name="description" content="Koleksi project & link eksternal" />
 </svelte:head>
 
 <div class="collection-page">
   <header class="page-header">
     <h1>Collection</h1>
-    <p class="subtitle">Koleksi project terpisah di luar hub-app — dibuka di tab baru</p>
+    <p class="subtitle">Koleksi project & link eksternal — dibuka di tab baru</p>
   </header>
 
-  {#if items.length === 0}
-    <p class="empty">Belum ada item. Link koleksi akan ditambah di sini.</p>
-  {:else}
-    <div class="items-grid">
-      {#each items as item}
-        <a href={item.href} class="item-card" target="_blank" rel="noopener">
-          <div class="card-info">
-            <h3>{item.title} <span class="arrow">↗</span></h3>
-            <p>{item.description}</p>
-            {#if item.year}
-              <span class="year">{item.year}</span>
-            {/if}
-          </div>
-        </a>
-      {/each}
-    </div>
-  {/if}
+  <div class="table-wrap">
+    <table class="collection-table">
+      <thead>
+        <tr>
+          <th class="col-name">Nama</th>
+          <th class="col-desc">Deskripsi</th>
+          <th class="col-type">Tipe</th>
+          <th class="col-year">Tahun</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each items as item}
+          <tr class="item-row" onclick={() => window.open(item.href, '_blank', 'noopener')}>
+            <td class="col-name">
+              <span class="item-name">{item.name}</span>
+              <span class="arrow">↗</span>
+            </td>
+            <td class="col-desc">{item.description}</td>
+            <td class="col-type"><span class="badge">{item.type}</span></td>
+            <td class="col-year">{item.year ?? '—'}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
 </div>
 
 <style>
   .collection-page {
-    max-width: 900px;
+    max-width: 1200px;
     margin: 0 auto;
     padding: 2rem 1.5rem;
     box-sizing: border-box;
@@ -54,7 +66,7 @@
 
   .page-header {
     text-align: left;
-    margin-bottom: 2rem;
+    margin-bottom: 1.5rem;
   }
 
   .page-header h1 {
@@ -70,52 +82,63 @@
     margin: 0;
   }
 
-  .empty {
-    color: var(--text-muted);
-    font-size: 0.95rem;
-    padding: 2rem 0;
-    text-align: center;
-  }
-
-  .items-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 1.25rem;
-  }
-
-  .item-card {
-    display: block;
+  .table-wrap {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 12px;
-    padding: 1.25rem;
-    text-decoration: none;
-    color: inherit;
-    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    overflow-x: auto;
   }
 
-  .item-card:hover,
-  .item-card:focus-visible {
-    transform: translateY(-3px);
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
-    border-color: var(--accent);
-    outline: none;
+  .collection-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 720px;
   }
 
-  .card-info {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
+  .collection-table th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    background: var(--bg-elevated);
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
   }
 
-  .card-info h3 {
-    margin: 0;
-    font-size: 1.1rem;
-    font-weight: 600;
+  .collection-table td {
+    padding: 14px 16px;
+    font-size: 14px;
     color: var(--text);
-    display: flex;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  .collection-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .item-row {
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .item-row:hover {
+    background: var(--surface-hover);
+  }
+
+  .col-name { width: 200px; }
+  .col-desc { min-width: 320px; }
+  .col-type { width: 140px; }
+  .col-year { width: 100px; text-align: right; }
+
+  .item-name {
+    font-weight: 600;
+    display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 6px;
   }
 
   .arrow {
@@ -123,19 +146,20 @@
     font-size: 0.9em;
   }
 
-  .card-info p {
-    margin: 0;
-    font-size: 0.875rem;
-    color: var(--text-muted);
-    line-height: 1.5;
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    background: rgba(37, 99, 235, 0.08);
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
   }
 
-  .year {
-    font-size: 0.75rem;
-    color: var(--accent);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+  .col-year {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
   }
 
   @media (max-width: 640px) {
@@ -145,10 +169,6 @@
 
     .page-header h1 {
       font-size: 1.5rem;
-    }
-
-    .items-grid {
-      grid-template-columns: 1fr;
     }
   }
 </style>
