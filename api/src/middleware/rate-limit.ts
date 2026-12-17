@@ -12,6 +12,11 @@ export const RATE_RULES: Record<string, { max: number; windowMs: number }> = {
   'POST /forgot-password': { max: 5, windowMs: 15 * 60 * 1000 },
   'POST /reset-password': { max: 5, windowMs: 15 * 60 * 1000 },
   'GET /verify': { max: 60, windowMs: 15 * 60 * 1000 },
+  // Posts write endpoints (create/update/delete/to-feed): 5 per 15 min per IP
+  'POST /posts': { max: 5, windowMs: 15 * 60 * 1000 },
+  'PATCH /posts': { max: 10, windowMs: 15 * 60 * 1000 },
+  'DELETE /posts': { max: 10, windowMs: 15 * 60 * 1000 },
+  'POST /posts/to-feed': { max: 10, windowMs: 15 * 60 * 1000 },
 };
 
 interface Bucket {
@@ -47,8 +52,19 @@ export class RateLimiter {
   }
 
   async handle(c: Context, next: Next) {
-    const sub = c.req.path.replace(/^\/api\/(auth|invites)\//, '');
-    const routeKey = `${c.req.method} /${sub}`;
+    const path = c.req.path;
+    // Strip /api/ prefix for all routes
+    let sub = path.startsWith('/api/') ? path.slice(5) : path;
+    // Auth/invites routes key on the leaf (/login, /register), not /auth/login
+    sub = sub.replace(/^(auth|invites)\//, '');
+    // Normalize id-like segments so POST /posts/:id/to-feed keys as POST /posts/to-feed
+    // and PATCH /posts/:id keys as PATCH /posts.
+    const normalized = sub
+      .replace(/\/[0-9a-fA-F-]{8,}/g, '/:id')  // UUIDs
+      .replace(/\/\d+/g, '/:id')                // numeric ids
+      .replace(/\/+$/, '')                       // trailing slash
+      .replace(/\/:id\/:id$/, '/:id');           // collapse trailing :id/:id
+    const routeKey = `${c.req.method} /${normalized}`;
     const rule = RATE_RULES[routeKey];
 
     // Not a limited endpoint → pass through

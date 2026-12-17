@@ -6,6 +6,31 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || '/data/uploads/posts';
+const MAX_PHOTO_BYTES = 25 * 1024 * 1024; // 25MB per file
+
+// Magic bytes sniffing: return canonical ext or null if not a recognized image.
+function sniffImageExt(buf: Buffer): string | null {
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png';
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'webp';
+  if (buf.length >= 6 &&
+      buf.subarray(0, 3).toString('ascii') === 'GIF' &&
+      buf[3] === 0x38 && buf[4] === 0x61) return 'gif';
+  return null;
+}
+
+// Reject non-image buffers (e.g. .php, .exe) by magic bytes only — filename ignored.
+function assertImageBuffer(buf: Buffer) {
+  const ext = sniffImageExt(buf);
+  if (!ext) {
+    const err = new Error('File is not a valid image');
+    (err as any).statusCode = 415;
+    throw err;
+  }
+  return ext;
+}
 
 async function ensureUploadDir(postId: string) {
   const dir = join(UPLOAD_DIR, postId);
@@ -27,8 +52,14 @@ async function saveUploadedFiles(postId: string, files: (File | string)[]): Prom
       const arrayBuffer = await file.arrayBuffer();
       buffer = Buffer.from(arrayBuffer);
     }
-    const ext = (typeof file === 'string' ? (file.includes('data:image/png') ? 'png' : '') : file.name.split('.').pop() || 'bin').toLowerCase();
-    const filename = `${randomUUID()}.${ext || 'bin'}`;
+    if (buffer.length === 0 || buffer.length > MAX_PHOTO_BYTES) {
+      const err = new Error('File too large or empty (max 25MB)');
+      (err as any).statusCode = 413;
+      throw err;
+    }
+    // Magic-bytes-only validation: filename/mimetype ignored (spoofable).
+    const ext = assertImageBuffer(buffer);
+    const filename = `${randomUUID()}.${ext}`;
     const filepath = join(dir, filename);
     await writeFile(filepath, buffer);
     savedPaths.push(`/uploads/posts/${postId}/${filename}`);
@@ -80,19 +111,6 @@ async function getById(c: Context) {
 async function create(c: Context) {
   const user = c.get('user') as any;
   const body = await c.req.parseBody();
-  
-  console.error('CREATE body keys:', Object.keys(body));
-  console.error('CREATE body dateKey:', body.dateKey, body.date_key);
-  console.error('CREATE body title:', body.title);
-  console.error('CREATE body photos:', body.photos);
-  console.error('CREATE body photos type:', typeof body.photos);
-  if (body.photos) {
-    console.error('CREATE body photos keys:', Object.keys(body.photos));
-    console.error('CREATE body photos constructor:', body.photos.constructor?.name);
-  }
-  console.error('CREATE body startTime:', body.startTime);
-  console.error('CREATE body endTime:', body.endTime);
-  console.error('CREATE body allDay:', body.allDay);
 
   // Extract form fields
   const dateKey = body.dateKey || body.date_key;
@@ -177,11 +195,6 @@ async function update(c: Context) {
   const user = c.get('user') as any;
   const id = c.req.param('id');
   const body = await c.req.parseBody();
-
-  console.error('UPDATE body keys:', Object.keys(body));
-  console.error('UPDATE body startTime:', body.startTime);
-  console.error('UPDATE body endTime:', body.endTime);
-  console.error('UPDATE body allDay:', body.allDay);
 
   // Extract form fields
   const title = body.title;
@@ -284,7 +297,7 @@ async function postToFeed(c: Context) {
 async function remove(c: Context) {
   const user = c.get('user') as any;
   const id = c.req.param('id');
-  await postsService.deletePost(user.sub, id);
+  await postsService.deletePost(user.sub, id, user.role);
   return c.json({ message: 'Post deleted successfully' });
 }
 

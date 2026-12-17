@@ -181,20 +181,23 @@ async function updatePost(userId, postId, body, role) {
   return { data: serialize(post) };
 }
 
-async function deletePost(userId, postId) {
+async function deletePost(userId: string, postId: string, role?: string) {
   const existing = await postsRepo.findById(postId);
   if (!existing) {
     const err = new Error('Post not found');
     (err as any).statusCode = 404;
     throw err;
   }
-  if (existing.userId !== userId) {
+  const isAdmin = role === 'admin';
+  if (existing.userId !== userId && !isAdmin) {
     const err = new Error('Post not found');
     (err as any).statusCode = 404;
     throw err;
   }
 
-  const post = await postsRepo.softDelete(postId, userId);
+  const post = isAdmin && existing.userId !== userId
+    ? await postsRepo.softDeleteAny(postId, userId)
+    : await postsRepo.softDelete(postId, userId);
   if (!post) {
     const err = new Error('Post not found');
     (err as any).statusCode = 404;

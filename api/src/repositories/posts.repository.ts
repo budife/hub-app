@@ -299,4 +299,14 @@ export async function softDelete(id: string, userId: string) {
   return result[0] as any || null;
 }
 
-export default { findAllPublic, findPublicById, findAllForMember, findAllForCalendar, findUpcomingForMember, findByTrackFromPost, softDeleteByTrackFromPost, findVisibleById, findAllByUser, findById, create, update, updateAny, softDelete };
+// Admin-only soft delete: bypass owner check.
+export async function softDeleteAny(id: string, userId: string) {
+  const result = await db
+    .update(moments)
+    .set({ deletedAt: new Date(), deletedBy: userId, updatedAt: new Date() })
+    .where(and(eq(moments.id, id), isNull(moments.deletedAt)))
+    .returning();
+  return result[0] as any || null;
+}
+
+export default { findAllPublic, findPublicById, findAllForMember, findAllForCalendar, findUpcomingForMember, findByTrackFromPost, softDeleteByTrackFromPost, findVisibleById, findAllByUser, findById, create, update, updateAny, softDelete, softDeleteAny };
