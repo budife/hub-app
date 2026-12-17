@@ -5,6 +5,7 @@ import optionalAuthenticate from '../middleware/optional-authenticate';
 
 const app = new Hono();
 
+app.get('/calendar-events', optionalAuthenticate, postsController.listCalendar);
 app.get('/', optionalAuthenticate, postsController.list);
 app.get('/:id', optionalAuthenticate, postsController.getById);
 app.get('/:id/photos/:index', postsController.getPhoto);

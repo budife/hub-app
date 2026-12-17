@@ -1,6 +1,7 @@
-import { eq, and, or, desc, asc, count, isNull, isNotNull, gte } from 'drizzle-orm';
+import { eq, and, or, desc, asc, count, isNull, isNotNull, gte, inArray } from 'drizzle-orm';
 import { db } from '../db/drizzle';
 import { moments } from '../db/schema/moments';
+import { users } from '../db/schema/users';
 import { validateUserColor } from './user-colors.repository';
 
 const VALID_VISIBILITY = ['public', 'members'] as const;
@@ -41,6 +42,47 @@ export async function findAllForMember({ date, limit = 50, offset = 0 }: { date?
   const [{ total }] = await db.select({ total: count() }).from(moments).where(and(...conditions));
 
   return { rows, count: Number(total) };
+}
+
+// Calendar feed: moments joined with author profile (username, avatar, color)
+export async function findAllForCalendar(limit = 500) {
+  const rows = await db
+    .select({
+      id: moments.id,
+      userId: moments.userId,
+      dateKey: moments.dateKey,
+      title: moments.title,
+      content: moments.content,
+      lovedBy: moments.lovedBy,
+      visibility: moments.visibility,
+      rating: moments.rating,
+      review: moments.review,
+      isPlan: moments.isPlan,
+      planStatus: moments.planStatus,
+      tags: moments.tags,
+      checklist: moments.checklist,
+      completedAt: moments.completedAt,
+      location: moments.location,
+      photos: moments.photos,
+      color: moments.color,
+      startTime: moments.startTime,
+      endTime: moments.endTime,
+      allDay: moments.allDay,
+      createdAt: moments.createdAt,
+      username: users.username,
+      displayName: users.displayName,
+      avatarUrl: users.avatarUrl,
+    })
+    .from(moments)
+    .leftJoin(users, eq(moments.userId, users.id))
+    .where(and(isNull(moments.deletedAt), or(eq(moments.visibility, 'public'), eq(moments.visibility, 'members'))))
+    .orderBy(desc(moments.dateKey), desc(moments.createdAt))
+    .limit(limit);
+
+  return rows.map((r: any) => ({
+    ...r,
+    color: r.color || r.username, // fallback: caller can derive stable per-user color
+  }));
 }
 
 export async function findUpcomingForMember(limit = 5) {
@@ -257,4 +299,4 @@ export async function softDelete(id: string, userId: string) {
   return result[0] as any || null;
 }
 
-export default { findAllPublic, findPublicById, findAllForMember, findUpcomingForMember, findByTrackFromPost, softDeleteByTrackFromPost, findVisibleById, findAllByUser, findById, create, update, updateAny, softDelete };
+export default { findAllPublic, findPublicById, findAllForMember, findAllForCalendar, findUpcomingForMember, findByTrackFromPost, softDeleteByTrackFromPost, findVisibleById, findAllByUser, findById, create, update, updateAny, softDelete };

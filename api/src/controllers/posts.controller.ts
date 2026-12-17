@@ -56,6 +56,11 @@ function bool(raw: any): boolean | undefined {
   return raw === true || raw === 'true';
 }
 
+async function listCalendar(c: Context) {
+  const result = await postsService.listCalendar(getUserId(c), c.req.query('limit'));
+  return c.json({ data: result.data, pagination: result.pagination });
+}
+
 async function list(c: Context) {
   if (c.req.query('upcoming') === '1') {
     const result = await postsService.listUpcoming(getUserId(c), c.req.query('limit'));
@@ -270,5 +275,5 @@ async function getPhoto(c: Context) {
   return c.body(new Uint8Array(result.buffer));
 }
 
-export { list, getById, create, update, remove, postToFeed, getPhoto };
-export default { list, getById, create, update, remove, postToFeed, getPhoto };
+export { list, listCalendar, getById, create, update, remove, postToFeed, getPhoto };
+export default { list, listCalendar, getById, create, update, remove, postToFeed, getPhoto };

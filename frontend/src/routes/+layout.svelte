@@ -712,7 +712,7 @@ async function respondRelationship(n: any, action: 'accept' | 'reject') {
     flex: 1;
     display: flex;
     flex-direction: column;
-    height: calc(100dvh - 60px);
+    height: calc(100dvh - 62px);
     overflow: hidden;
     padding: 0;
     box-sizing: border-box;
