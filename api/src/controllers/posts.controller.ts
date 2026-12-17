@@ -1,5 +1,6 @@
 import { Context } from 'hono';
 import postsService from '../services/posts.service';
+import postsRepo from '../repositories/posts.repository';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -176,7 +177,7 @@ async function update(c: Context) {
   const user = c.get('user') as any;
   const id = c.req.param('id');
   const body = await c.req.parseBody();
-  
+
   console.error('UPDATE body keys:', Object.keys(body));
   console.error('UPDATE body startTime:', body.startTime);
   console.error('UPDATE body endTime:', body.endTime);
@@ -201,7 +202,31 @@ async function update(c: Context) {
   const checklist = parseChecklist(body.checklist);
   const completedAt = body.completedAt === undefined || body.completedAt === '' ? null : new Date(body.completedAt as string);
 
-  // Handle photos
+  // Fetch existing post to get current photos (needed for keepPhotoIndices logic)
+  const existing = await postsRepo.findById(id);
+  if (!existing) {
+    const err = new Error('Post not found');
+    (err as any).statusCode = 404;
+    throw err;
+  }
+  const existingPhotos = existing.photos || [];
+
+  // Parse keepPhotoIndices (comma-separated indices of existing photos to keep)
+  // - undefined/null: keep all existing (backward compat)
+  // - empty string: drop all existing
+  // - comma-separated numbers: keep only those indices
+  const keepIndicesRaw = body.keepPhotoIndices as string | undefined;
+  let keptPhotos: string[];
+  if (keepIndicesRaw === undefined) {
+    keptPhotos = existingPhotos;
+  } else if (keepIndicesRaw === '') {
+    keptPhotos = [];
+  } else {
+    const keepIndices = keepIndicesRaw.split(',').map(Number).filter(n => !isNaN(n));
+    keptPhotos = existingPhotos.filter((_, i) => keepIndices.includes(i));
+  }
+
+  // Handle new uploaded photos
   const photoFiles: (File | string)[] = [];
   const photosField = body.photos;
   if (photosField) {
@@ -216,6 +241,12 @@ async function update(c: Context) {
       photoFiles.push(photosField);
     }
   }
+
+  // Save new uploaded photos
+  const newPhotoPaths = photoFiles.length > 0 ? await saveUploadedFiles(id, photoFiles) : [];
+
+  // Combine kept existing photos + new photos
+  const combinedPhotos = [...keptPhotos, ...newPhotoPaths];
 
   // Update post with form fields
   const updateBody: any = {};
@@ -236,12 +267,8 @@ async function update(c: Context) {
   if (tags !== undefined) updateBody.tags = tags;
   if (checklist !== undefined) updateBody.checklist = checklist;
   if (body.completedAt !== undefined) updateBody.completedAt = completedAt;
-
-  // Save new uploaded photos
-  if (photoFiles.length > 0) {
-    const photoPaths = await saveUploadedFiles(id, photoFiles);
-    updateBody.photos = photoPaths;
-  }
+  // Always set photos to combined array (allows clearing all photos)
+  updateBody.photos = combinedPhotos;
 
   const result = await postsService.updatePost(user.sub, id, updateBody, user.role);
   return c.json(result);
