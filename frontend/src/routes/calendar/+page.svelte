@@ -58,6 +58,8 @@
   let miniDate = $state(new Date());
   let events = $state<Ev[]>([]);
   let loading = $state(true);
+  // Current user (from /api/auth/me)
+  let currentUser = $state<{ id: string; username: string; role: string } | null>(null);
   let sidebarOpen = $state(false);
 
   // Daily detail modal
@@ -76,12 +78,27 @@
   let planModalOpen = $state(false);
   let editingPlanId = $state<string | null>(null);
   let planDate = $state<string>('');
+  type PlanPhoto = { kind: 'existing'; ref: string; index: number; keep: boolean } | { kind: 'new'; file: File; preview: string; blobUrl: string };
   let planForm = $state({
     title: '', location: '', tags: '', content: '',
     schedule: [] as { startTime: string; activity: string }[],
+    photos: [] as PlanPhoto[],
   });
   let planError = $state('');
   let planBusy = $state('');
+  let planDeleteConfirm = $state<string | null>(null);
+  // Lightbox for photos (plan or feed)
+  let lightbox: { photos: string[]; index: number } | null = $state(null);
+  function openLightbox(photos: string[], index: number = 0) {
+    if (!photos || photos.length === 0) return;
+    lightbox = { photos, index };
+  }
+  function closeLightbox() { lightbox = null; }
+  function lbStep(delta: number) {
+    if (!lightbox) return;
+    const n = lightbox.photos.length;
+    lightbox = { ...lightbox, index: (lightbox.index + delta + n) % n };
+  }
 
   // Feed detail modal (trackFromPost)
   let feedDetail: any = $state(null);
@@ -145,6 +162,10 @@
 
   onMount(() => {
     loadEvents();
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(j => currentUser = j?.data || null)
+      .catch(() => currentUser = null);
     window.addEventListener('keydown', handleKeydown);
     const handleResize = () => { if (window.innerWidth > 768) closeSidebar(); };
     window.addEventListener('resize', handleResize);
@@ -385,12 +406,20 @@
     e.stopPropagation();
     editingPlanId = ev.id;
     planDate = ev.date;
+    // Map existing photos (refs from serialize) to keepable objects
+    const existingPhotos = (ev.photos || []).map((ref, index) => ({
+      kind: 'existing' as const,
+      ref,
+      index,
+      keep: true,
+    }));
     planForm = {
       title: ev.title,
       location: ev.location || '',
       tags: ev.tags || '',
       content: ev.content || '',
       schedule: (ev.schedule || []).map(s => ({ startTime: s.startTime, activity: s.activity || '' })),
+      photos: existingPhotos,
     };
     if (planForm.schedule.length === 0) planForm.schedule = [{ startTime: '', activity: '' }];
     planError = '';
@@ -407,6 +436,7 @@
         { startTime: '', activity: '' },
         { startTime: '', activity: '' },
       ],
+      photos: [],
     };
     planError = '';
     planModalOpen = true;
@@ -415,8 +445,60 @@
   function closePlanModal() {
     planModalOpen = false;
     editingPlanId = null;
-    planForm = { title: '', location: '', tags: '', content: '', schedule: [] };
+    // Revoke blob URLs for new photos
+    for (const p of planForm.photos) {
+      if (p.kind === 'new' && p.blobUrl) URL.revokeObjectURL(p.blobUrl);
+    }
+    planForm = { title: '', location: '', tags: '', content: '', schedule: [], photos: [] };
     planError = '';
+  }
+
+  // Photo handlers for plan modal
+  function handlePlanPhotos(event: Event) {
+    const input = event.target as HTMLInputElement;
+    if (!input.files) return;
+    const files = Array.from(input.files);
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) continue;
+      // Client-side compress: canvas toDataURL JPEG 0.82, max 1200px
+      const img = new Image();
+      img.src = URL.createObjectURL(file);
+      img.onload = () => {
+        const maxDim = 1200;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) { height = Math.round(height * maxDim / width); width = maxDim; }
+          else { width = Math.round(width * maxDim / height); height = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width; canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { URL.revokeObjectURL(img.src); return; }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        URL.revokeObjectURL(img.src);
+        // Convert dataUrl to File
+        const byteStr = atob(dataUrl.split(',')[1]);
+        const mime = dataUrl.match(/data:([^;]+)/)?.[1] || 'image/jpeg';
+        const ab = new ArrayBuffer(byteStr.length);
+        const ia = new Uint8Array(ab);
+        for (let i = 0; i < byteStr.length; i++) ia[i] = byteStr.charCodeAt(i);
+        const compressedFile = new File([ab], file.name.replace(/\.[^.]+$/, '.jpg'), { type: mime });
+        const blobUrl = URL.createObjectURL(compressedFile);
+        planForm.photos = [...planForm.photos, { kind: 'new', file: compressedFile, preview: dataUrl, blobUrl }];
+      };
+    }
+    input.value = '';
+  }
+
+  function removePlanPhoto(i: number) {
+    const p = planForm.photos[i];
+    if (p && p.kind === 'existing') {
+      planForm.photos = planForm.photos.map((ph, idx) => idx === i ? { ...ph, keep: false } : ph);
+    } else if (p && p.kind === 'new') {
+      if (p.blobUrl) URL.revokeObjectURL(p.blobUrl);
+      planForm.photos = planForm.photos.filter((_, idx) => idx !== i);
+    }
   }
 
   function addScheduleItem() {
@@ -446,6 +528,16 @@
       .sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''))
       .map(s => ({ startTime: s.startTime, activity: s.activity }));
     fd.append('checklist', JSON.stringify(schedulePayload));
+    // Photos: keepPhotoIndices for existing, photos for new files
+    if (editingPlanId) {
+      const keepIndices = planForm.photos
+        .filter((p): p is PlanPhoto & { kind: 'existing'; index: number } => p.kind === 'existing' && p.keep)
+        .map(p => p.index);
+      fd.append('keepPhotoIndices', keepIndices.join(','));
+    }
+    for (const p of planForm.photos) {
+      if (p.kind === 'new') fd.append('photos', p.file);
+    }
     planBusy = 'create';
     try {
       if (editingPlanId) {
@@ -463,6 +555,31 @@
     await loadEvents();
     closePlanModal();
   }
+
+  // Plan delete: open confirm, then delete
+  function requestDeletePlan(id: string, e: Event) {
+    e.stopPropagation();
+    planDeleteConfirm = id;
+  }
+
+  async function confirmDeletePlan() {
+    if (!planDeleteConfirm) return;
+    planBusy = `delete:${planDeleteConfirm}`;
+    try {
+      await api(`/api/posts/${planDeleteConfirm}`, { method: 'DELETE' });
+    } catch (err: any) {
+      planBusy = '';
+      alert(err?.message || 'Gagal hapus rencana');
+      return;
+    }
+    planBusy = '';
+    planDeleteConfirm = null;
+    await loadEvents();
+    closePlanModal();
+    closeDayModal();
+  }
+
+  function cancelDeletePlan() { planDeleteConfirm = null; }
 
   async function togglePlanDone(ev: Ev) {
     const next = ev.planStatus === 'done' ? 'scheduled' : 'done';
@@ -968,7 +1085,33 @@
             <button type="button" class="add-item-btn" onclick={addScheduleItem}>+ Tambah jadwal</button>
           </div>
         </div>
+        <div class="form-group">
+          <label>Foto</label>
+          <div class="photo-upload">
+            <label class="file-btn" for="plan-photos">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
+              <span>Foto</span>
+              {#if planForm.photos.filter(p => p.kind === 'new').length > 0}<span class="count">+{planForm.photos.filter(p => p.kind === 'new').length}</span>{/if}
+            </label>
+            <input type="file" id="plan-photos" accept="image/*" multiple onchange={handlePlanPhotos} hidden />
+            {#if planForm.photos.length > 0}
+              <div class="photo-previews">
+                {#each planForm.photos as photo, i}
+                  <div class="preview-wrap">
+                    <img src={photo.kind === 'existing' ? photo.ref : photo.preview} alt="preview" />
+                    <button type="button" class="remove" onclick={() => removePlanPhoto(i)}>×</button>
+                    {#if photo.kind === 'existing' && !photo.keep}<span class="deleted-badge">Akan dihapus</span>{/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            <p class="photo-hint">PNG/JPG, max 25MB per foto. Foto dikompres otomatis (max 1200px).</p>
+          </div>
+        </div>
         <div class="modal-footer">
+          {#if editingPlanId}
+            <button type="button" class="btn-danger" onclick={(e) => requestDeletePlan(editingPlanId!, e)}>Hapus rencana</button>
+          {/if}
           <button type="button" class="btn-secondary" onclick={closePlanModal}>Batal</button>
           <button type="submit" class="btn-primary plan-submit" disabled={planBusy === 'create' || planBusy === 'update'}>
             {planBusy ? 'Menyimpan...' : (editingPlanId ? 'Simpan perubahan' : 'Simpan rencana')}
@@ -1050,10 +1193,21 @@
                     <div class="day-event-content">{ev.content}</div>
                   {/if}
                   {#if ev.photos?.length}
-                    <div class="day-event-photos">
-                      {#each ev.photos.slice(0, 3) as src}
-                        <img src={src} alt="Foto" />
-                      {/each}
+                    <div class="day-event-photos-collage" onclick={() => openLightbox(ev.photos!, 0)}>
+                      {#if ev.photos.length <= 4}
+                        {#each ev.photos as src}
+                          <div class="collage-item" style="width: {ev.photos.length === 1 ? '120px' : ev.photos.length === 2 ? '140px' : '100px'}; height: {ev.photos.length === 1 ? '120px' : '90px'};">
+                            <img src={src} alt="Foto rencana" />
+                          </div>
+                        {/each}
+                      {:else}
+                        {#each ev.photos.slice(0, 4) as src}
+                          <div class="collage-item" style="width: 80px; height: 80px;">
+                            <img src={src} alt="Foto rencana" />
+                          </div>
+                        {/each}
+                        <div class="collage-item" style="width: 80px; height: 80px; display: flex; align-items: center; justify-content: center; background: #f1f5f9; color: #64748b; font-size: 14px; font-weight: 600;">+{ev.photos.length - 4}</div>
+                      {/if}
                     </div>
                   {/if}
                   {#if ev.isPlan && ev.schedule?.length}
@@ -1086,6 +1240,12 @@
                       {ev.planStatus === 'done' ? '✓ Selesai' : 'Rencana'}
                     </span>
                   {/if}
+                  {#if currentUser && (ev.isPlan || ev.userId === currentUser.id) && (currentUser.id || currentUser.role === 'admin')}
+                    <div class="day-event-actions">
+                      <button class="btn-mini" onclick={() => { closeDayModal(); openEditPlan(ev, new Event('click')); }}>Edit</button>
+                      <button class="btn-mini danger" onclick={() => requestDeletePlan(ev.id, new Event('click'))}>Hapus</button>
+                    </div>
+                  {/if}
                 </div>
               </div>
             {/each}
@@ -1094,7 +1254,48 @@
       </div>
     </div>
   </div>
-{/if}<style>
+{/if}
+
+{#if lightbox}
+  <div class="lb-backdrop" onclick={closeLightbox}>
+    <div class="lb-card">
+      <button class="lb-close" onclick={closeLightbox}>×</button>
+      <div class="lb-stage">
+        <button class="lb-nav" onclick={() => lbStep(-1)}>‹</button>
+        <img src={lightbox.photos[lightbox.index]} alt="Full size photo" />
+        <button class="lb-nav" style="right: 8px; left: auto;" onclick={() => lbStep(1)}>›</button>
+      </div>
+      <div class="lb-thumbs">
+        {#each lightbox.photos as src, i}
+          <div class="lb-thumb" class:active={i === lightbox.index} onclick={() => { const lb = lightbox; if (lb) lightbox = { photos: lb.photos, index: i }; }}>
+            <img src={src} alt="Thumb" />
+          </div>
+        {/each}
+      </div>
+      <div class="lb-count">{lightbox.index + 1} / {lightbox.photos.length}</div>
+    </div>
+  </div>
+{/if}
+
+{#if planDeleteConfirm}
+  <div class="modal" style="z-index: 1100;">
+    <div class="modal-backdrop" onclick={cancelDeletePlan}></div>
+    <div class="modal-dialog delete-confirm">
+      <div class="confirm-text">
+        <h3>Hapus rencana ini?</h3>
+        <p>Tindakan ini tidak dapat dibatalkan. Semua foto, jadwal, dan catatan terkait akan dihapus permanen.</p>
+      </div>
+      <div class="confirm-actions">
+        <button class="btn-secondary" onclick={cancelDeletePlan}>Batal</button>
+        <button class="btn-danger" disabled={!!planBusy} onclick={confirmDeletePlan}>
+          {planBusy ? 'Menghapus...' : 'Hapus permanen'}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
   .cal-app { height: 100%; display: flex; flex-direction: column; background: var(--bg); flex: 1; min-height: 0; }
 
   :global(main.full-screen:has(.cal-app)) {
@@ -2025,6 +2226,64 @@
   .plan-modal .add-item-btn:hover { background: #dbeafe; }
   .plan-modal .plan-submit { align-self: flex-start; margin-top: 2px; }
   .plan-modal .modal-footer { padding-top: 8px; border-top: 1px solid var(--border); margin-top: 8px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+
+  /* Photo upload in plan modal */
+  .plan-modal .photo-upload { display: flex; flex-direction: column; gap: 8px; }
+  .plan-modal .file-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: #f8fafc; border: 1px dashed #cbd5e1;
+    border-radius: 10px; padding: 10px 14px; font-size: 13px; font-weight: 500;
+    color: #475569; cursor: pointer; transition: all 0.15s;
+  }
+  .plan-modal .file-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+  .plan-modal .file-btn .count {
+    background: #1d4ed8; color: #fff; font-size: 10px; font-weight: 700;
+    padding: 1px 6px; border-radius: 999px; margin-left: 4px;
+  }
+  .plan-modal .photo-previews { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  .plan-modal .preview-wrap { position: relative; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; border: 1px solid #e2e8f0; }
+  .plan-modal .preview-wrap img { width: 100%; height: 100%; object-fit: cover; }
+  .plan-modal .preview-wrap .remove {
+    position: absolute; top: 2px; right: 2px; width: 20px; height: 20px;
+    background: rgba(0,0,0,0.5); color: #fff; border: none; border-radius: 50%;
+    font-size: 12px; line-height: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .plan-modal .preview-wrap .remove:hover { background: #dc2626; }
+  .plan-modal .deleted-badge { position: absolute; bottom: 2px; left: 2px; right: 2px; background: #fee2e2; color: #dc2626; font-size: 9px; text-align: center; padding: 1px 0; }
+  .plan-modal .photo-hint { font-size: 11px; color: #94a3b8; margin: 0; }
+
+  /* Day modal plan actions + photos */
+  .day-modal .day-event-body { padding: 10px 16px; }
+  .day-modal .day-event-photos-collage { display: flex; gap: 4px; margin: 8px 0; }
+  .day-modal .collage-item { border-radius: 6px; overflow: hidden; border: 1px solid #e2e8f0; }
+  .day-modal .collage-item img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .day-modal .day-event-actions { display: flex; gap: 6px; margin-top: 8px; }
+  .day-modal .day-event-actions .btn-mini {
+    font-size: 11px; padding: 4px 10px; border-radius: 8px; border: 1px solid #e2e8f0;
+    background: #f8fafc; color: #334155; cursor: pointer; font-weight: 500;
+  }
+  .day-modal .day-event-actions .btn-mini:hover { background: #f1f5f9; }
+  .day-modal .day-event-actions .btn-mini.danger { color: #dc2626; }
+  .day-modal .day-event-actions .btn-mini.danger:hover { background: #fef2f2; border-color: #fecaca; }
+
+  /* Lightbox */
+  .lb-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+  .lb-card { background: #111; border-radius: 12px; max-width: 90vw; max-height: 90vh; display: flex; flex-direction: column; position: relative; }
+  .lb-stage { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 40px; min-height: 0; }
+  .lb-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.5); color: #fff; border: none; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; font-size: 20px; }
+  .lb-nav:hover { background: rgba(0,0,0,0.7); }
+  .lb-close { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,0.5); color: #fff; border: none; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 18px; }
+  .lb-thumbs { display: flex; gap: 4px; padding: 8px; justify-content: center; flex-wrap: wrap; }
+  .lb-thumb { width: 48px; height: 48px; border-radius: 6px; overflow: hidden; cursor: pointer; border: 2px solid transparent; }
+  .lb-thumb.active { border-color: #3b82f6; }
+  .lb-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .lb-count { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 12px; background: rgba(0,0,0,0.5); padding: 2px 10px; border-radius: 999px; }
+
+  /* Delete plan confirmation */
+  .delete-confirm { max-width: 400px; }
+  .delete-confirm .confirm-text { padding: 16px 24px; }
+  .delete-confirm .confirm-actions { display: flex; gap: 8px; justify-content: flex-end; padding: 0 24px 20px; }
 
   /* Schedule/rundown styles */
   .day-event-schedule { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
