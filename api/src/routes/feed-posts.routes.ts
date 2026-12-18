@@ -8,6 +8,7 @@ const app = new Hono();
 app.get('/photos/:kind/:id/:index', feedPostsController.getPhoto);
 app.get('/', optionalAuthenticate, feedPostsController.listFeed);
 app.get('/:id', optionalAuthenticate, feedPostsController.getPost);
+app.get('/:id/edit-history', optionalAuthenticate, feedPostsController.getEditHistory);
 app.post('/', authenticate, feedPostsController.createPost);
 app.patch('/:id', authenticate, feedPostsController.updatePost);
 app.delete('/:id', authenticate, feedPostsController.deletePost);

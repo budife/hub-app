@@ -247,22 +247,71 @@ export async function updatePost(
     photos: any[];
     placeId: string | null;
     placeMention: string | null;
+    trackToCalendar: boolean;
   }>
 ) {
   if (data.content) validateContent(data.content);
   if (data.photos) validatePhotos(data.photos);
 
-  const post = await feedPostsRepo.update(postId, userId, data);
+  // Strict owner-only edit: admins can delete any post but never edit one.
+  const existing = await feedPostsRepo.findById(postId);
+  if (!existing) {
+    const err = new Error('Post not found');
+    (err as any).statusCode = 404;
+    throw err;
+  }
+  if (existing.userId !== userId) {
+    const err = new Error('Forbidden');
+    (err as any).statusCode = 403;
+    throw err;
+  }
+
+  // Only forward fields actually provided; undefined must not overwrite.
+  const payload: Partial<{
+    content: string;
+    photos: any[];
+    placeId: string | null;
+    placeMention: string | null;
+    trackToCalendar: boolean;
+  }> = {};
+  if (data.content !== undefined) payload.content = data.content;
+  if (data.photos !== undefined) payload.photos = data.photos;
+  if (data.placeId !== undefined) payload.placeId = data.placeId;
+  if (data.placeMention !== undefined) payload.placeMention = data.placeMention;
+  if (data.trackToCalendar !== undefined) payload.trackToCalendar = data.trackToCalendar;
+
+  const post = await feedPostsRepo.update(postId, userId, payload);
   if (!post) {
     const err = new Error('Post not found or not owned by user');
     (err as any).statusCode = 404;
     throw err;
   }
 
+  // If the post tracks to calendar, mirror the edit into the calendar moment.
+  if (post.trackToCalendar && (payload.content !== undefined || payload.placeId !== undefined || payload.placeMention !== undefined || payload.trackToCalendar !== undefined)) {
+    const { syncPostToCalendar } = await import('./posts.service');
+    await syncPostToCalendar(userId, post, 'update');
+  }
+
   return post;
 }
 
-export async function deletePost(userId: string, postId: string) {
+/** Fetch edit history for a post (newest first). */
+export async function getEditHistory(postId: string) {
+  const rows = await feedPostsRepo.findEditHistory(postId);
+  return rows;
+}
+
+export async function deletePost(userId: string, postId: string, role?: string) {
+  if (role === 'admin') {
+    const ok = await feedPostsRepo.softDeleteAny(postId, userId);
+    if (!ok) {
+      const err = new Error('Post not found');
+      (err as any).statusCode = 404;
+      throw err;
+    }
+    return;
+  }
   const result = await feedPostsRepo.softDelete(postId, userId);
   if (!result) {
     const err = new Error('Post not found or not owned by user');
@@ -460,6 +509,7 @@ export default {
   listFeed,
   listByUser,
   updatePost,
+  getEditHistory,
   deletePost,
   reactToPost,
   unreactToPost,

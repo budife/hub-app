@@ -14,6 +14,8 @@
     placeMention?: string;
     trackToCalendar?: boolean;
     createdAt: string;
+    updatedAt?: string;
+    editedAt?: string;
     replyCount?: number;
   }
 
@@ -37,10 +39,11 @@
     onReact?: (emoji: string) => void;
     onUnreact?: (emoji: string) => void;
     onDelete?: () => void;
+    onEdit?: (updatedPost: Post) => void;
     onReply?: (text: string) => void;
     isOwner?: boolean;
     /** Signed-in user, used for the inline comment bar avatar + placeholder. */
-    currentUser?: { id?: string; displayName?: string; username?: string; avatarUrl?: string | null } | null;
+    currentUser?: { id?: string; displayName?: string; username?: string; avatarUrl?: string | null; role?: string } | null;
     /** Server-computed unique-user reaction total (one reaction per user). */
     totalReactionCount?: number;
   }
@@ -52,6 +55,7 @@
     onReact,
     onUnreact,
     onDelete,
+    onEdit,
     onReply,
     isOwner = false,
     currentUser = null,
@@ -78,6 +82,26 @@
   let replyFileInput = $state<HTMLInputElement | null>(null);
   // Submit guard: true while POST /replies in flight (blocks Enter + click).
   let submitting = $state(false);
+
+  // ---- Edit post state ----
+  let editMode = $state(false);
+  let editContent = $state('');
+  let editPlaceMention = $state('');
+  let editTrackToCalendar = $state(true);
+  let editBusy = $state(false);
+  let editError = $state('');
+
+  // ---- Edit history modal state ----
+  let historyOpen = $state(false);
+  let historyLoading = $state(false);
+  type HistoryVersion = {
+    id: string;
+    previousContent: string;
+    previousPlace?: string | null;
+    previousTrackToCalendar?: boolean | null;
+    editedAt: string;
+  };
+  let historyVersions = $state<HistoryVersion[]>([]);
 
   // ---- photo collage ----
   // Facebook-style grid: 1 full, 2 side-by-side, 3 = 1 + 2, 4 = 2x2,
@@ -124,6 +148,119 @@
         await onDelete?.();
       }
     );
+  }
+
+  // ---- Edit post handlers ----
+  // Edit is owner-only: admins can delete any post but never edit one.
+  const isPostOwner = $derived(
+    currentUser ? currentUser.id === post.userId : !!isOwner
+  );
+  const canEdit = $derived(isPostOwner);
+  const canDelete = $derived(
+    currentUser
+      ? currentUser.id === post.userId || currentUser.role === 'admin'
+      : !!isOwner
+  );
+
+  function normPlace(v?: string | null) {
+    return (v || '').replace(/^@/, '').trim();
+  }
+
+  // Values of the newer version that replaced historyVersions[i].
+  function historyNewer(i: number) {
+    if (i === 0) {
+      return { content: post.content, place: post.placeMention || null, track: post.trackToCalendar === true };
+    }
+    const n = historyVersions[i - 1];
+    return {
+      content: n.previousContent,
+      place: n.previousPlace || null,
+      track: n.previousTrackToCalendar === true,
+    };
+  }
+
+  function openEdit() {
+    menuOpen = false;
+    editContent = post.content;
+    editPlaceMention = post.placeMention || '';
+    editTrackToCalendar = post.trackToCalendar !== false;
+    editError = '';
+    editMode = true;
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeEdit() {
+    if (editBusy) return;
+    editMode = false;
+    document.body.style.overflow = '';
+  }
+
+  async function saveEdit() {
+    if (editBusy) return;
+    const trimmed = editContent.trim();
+    if (!trimmed) {
+      editError = 'Konten tidak boleh kosong';
+      return;
+    }
+    editBusy = true;
+    editError = '';
+    try {
+      const res = await fetch(`/api/feed/${post.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          content: trimmed,
+          placeMention: editPlaceMention.trim() ? editPlaceMention.trim() : null,
+          trackToCalendar: editTrackToCalendar,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.error?.message || 'Gagal menyimpan perubahan');
+      }
+      const updated = json.data;
+      // Notify parent so list/lightbox/calendar bindings refresh without reload.
+      onEdit?.(updated);
+      // Update local lightbox content if open for this post.
+      if (lightbox && !lightbox.isReply) {
+        lightbox = {
+          ...lightbox,
+          content: updated.content,
+          placeName: updated.placeMention ? updated.placeMention.replace(/^@/, '') : lightbox.placeName,
+        };
+      }
+      editMode = false;
+      document.body.style.overflow = '';
+    } catch (e: any) {
+      editError = e.message || 'Gagal menyimpan perubahan';
+    } finally {
+      editBusy = false;
+    }
+  }
+
+  // ---- Edit history handlers ----
+  async function openHistory() {
+    menuOpen = false;
+    historyOpen = true;
+    document.body.style.overflow = 'hidden';
+    if (historyVersions.length === 0) {
+      historyLoading = true;
+      try {
+        const res = await fetch(`/api/feed/${post.id}/edit-history`, { credentials: 'include' });
+        const json = await res.json();
+        if (res.ok) historyVersions = json.data || [];
+      } catch {
+        /* non-critical */
+      } finally {
+        historyLoading = false;
+      }
+    }
+  }
+
+  function closeHistory() {
+    historyOpen = false;
+    document.body.style.overflow = '';
   }
 
   // lightbox
@@ -892,6 +1029,15 @@
         </div>
         <div class="meta-row">
           <time class="timestamp" datetime={post.createdAt}>{formatDate(post.createdAt)}</time>
+          {#if post.editedAt}
+            <span class="meta-sep">·</span>
+            <button
+              class="edit-badge"
+              type="button"
+              onclick={(e) => { e.stopPropagation(); openHistory(); }}
+              title="Lihat riwayat edit"
+            >Diedit</button>
+          {/if}
           {#if post.trackToCalendar}
             <span class="meta-sep">·</span>
             <span class="meta-item" title="Tersimpan ke kalender">
@@ -916,12 +1062,20 @@
         </div>
       </div>
     </div>
-    {#if isOwner}
+    {#if canEdit || canDelete}
       <div class="menu-wrap">
         <button class="menu-btn" onclick={(e) => { e.stopPropagation(); menuOpen = !menuOpen; }} aria-label="Post menu" title="Menu">⋯</button>
         {#if menuOpen}
           <div class="menu-pop" role="menu">
-            <button class="menu-item danger" onclick={requestDeletePost} role="menuitem">Hapus post</button>
+            {#if canEdit}
+              <button class="menu-item" onclick={openEdit} role="menuitem">Edit post</button>
+            {/if}
+            {#if post.editedAt}
+              <button class="menu-item" onclick={openHistory} role="menuitem">Lihat riwayat edit</button>
+            {/if}
+            {#if canDelete}
+              <button class="menu-item danger" onclick={requestDeletePost} role="menuitem">Hapus post</button>
+            {/if}
           </div>
         {/if}
       </div>
@@ -1111,6 +1265,124 @@
             Hapus
           {/if}
         </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if editMode}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="modal-backdrop" onclick={closeEdit} role="presentation">
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div
+      class="edit-card"
+      onclick={(e) => e.stopPropagation()}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-title"
+    >
+      <header class="edit-head">
+        <h3 id="edit-title">Edit post</h3>
+        <button class="edit-close" type="button" onclick={closeEdit} aria-label="Tutup" disabled={editBusy}>×</button>
+      </header>
+      <textarea
+        class="edit-textarea"
+        bind:value={editContent}
+        maxlength={500}
+        rows={5}
+        placeholder="Tulis sesuatu..."
+      ></textarea>
+      <div class="edit-charcount">{editContent.length}/500</div>
+      <div class="edit-controls">
+        <input
+          type="text"
+          class="edit-place"
+          placeholder="@Place (opsional)"
+          bind:value={editPlaceMention}
+          maxlength={100}
+        />
+        <label class="edit-track">
+          <input type="checkbox" bind:checked={editTrackToCalendar} />
+          Track to calendar
+        </label>
+      </div>
+      {#if editError}
+        <p class="edit-error">{editError}</p>
+      {/if}
+      <div class="edit-actions">
+        <button class="edit-btn cancel" type="button" onclick={closeEdit} disabled={editBusy}>Batal</button>
+        <button class="edit-btn save" type="button" onclick={saveEdit} disabled={editBusy || !editContent.trim()}>
+          {#if editBusy}
+            <span class="spinner" aria-hidden="true"></span>
+            Menyimpan…
+          {:else}
+            Simpan
+          {/if}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if historyOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="modal-backdrop" onclick={closeHistory} role="presentation">
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div
+      class="history-card"
+      onclick={(e) => e.stopPropagation()}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="history-title"
+    >
+      <header class="history-head">
+        <h3 id="history-title">Riwayat Edit</h3>
+        <button class="edit-close" type="button" onclick={closeHistory} aria-label="Tutup">×</button>
+      </header>
+      <div class="history-body">
+        <section class="history-current">
+          <div class="history-badge">Terbaru</div>
+          <p class="history-text">{post.content}</p>
+          <div class="history-meta">
+            <span class="history-chip" class:on={!!normPlace(post.placeMention)}>
+              <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+              {normPlace(post.placeMention) ? '@' + normPlace(post.placeMention) : 'Tanpa lokasi'}
+            </span>
+            <span class="history-chip" class:on={post.trackToCalendar === true}>
+              <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+              {post.trackToCalendar === true ? 'Tracked to calendar' : 'Tidak di kalender'}
+            </span>
+          </div>
+          {#if post.editedAt}
+            <time class="history-time">{formatFullDate(post.editedAt)}</time>
+          {/if}
+        </section>
+        {#if historyLoading}
+          <p class="history-empty">Memuat riwayat…</p>
+        {:else if historyVersions.length === 0}
+          <p class="history-empty">Belum ada versi sebelumnya.</p>
+        {:else}
+          {#each historyVersions as version, i (version.id)}
+            {@const newer = historyNewer(i)}
+            {@const placeChanged = normPlace(version.previousPlace) !== normPlace(newer.place)}
+            {@const trackChanged = (version.previousTrackToCalendar === true) !== newer.track}
+            {@const contentChanged = version.previousContent !== newer.content}
+            <section class="history-item">
+              <div class="history-meta">
+                <span class="history-chip" class:changed={placeChanged}>
+                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+                  {normPlace(version.previousPlace) ? '@' + normPlace(version.previousPlace) : 'Tanpa lokasi'}
+                </span>
+                <span class="history-chip" class:changed={trackChanged}>
+                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+                  {version.previousTrackToCalendar === true ? 'Tracked to calendar' : 'Tidak di kalender'}
+                </span>
+              </div>
+              <p class="history-text" class:changed-text={contentChanged}>{version.previousContent}</p>
+              <time class="history-time">{formatFullDate(version.editedAt)}</time>
+            </section>
+          {/each}
+        {/if}
       </div>
     </div>
   </div>
@@ -2759,5 +3031,338 @@
     border: 2px solid rgba(255, 255, 255, 0.4);
     border-top-color: #ffffff;
     animation: spin 0.7s linear infinite;
+  }
+
+  /* ---- Diedit badge ---- */
+  .edit-badge {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 12px;
+    color: #64748b;
+    cursor: pointer;
+    line-height: inherit;
+  }
+
+  .edit-badge:hover {
+    text-decoration: underline;
+  }
+
+  /* ---- Edit / History modal ---- */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.4);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+
+  .edit-card {
+    width: 100%;
+    max-width: 480px;
+    background: #ffffff;
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: 0 20px 40px rgba(15, 23, 42, 0.18);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    animation: popIn 0.2s ease-out;
+  }
+
+  .edit-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 2px;
+  }
+
+  .edit-head h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #111827;
+  }
+
+  .edit-close {
+    background: none;
+    border: none;
+    font-size: 22px;
+    line-height: 1;
+    color: #9ca3af;
+    cursor: pointer;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .edit-close:hover {
+    background: #f1f5f9;
+    color: #374151;
+  }
+
+  .edit-textarea {
+    width: 100%;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    line-height: 1.5;
+    font-family: inherit;
+    resize: vertical;
+    min-height: 100px;
+    color: #111827;
+    outline: none;
+  }
+
+  .edit-textarea:focus {
+    border-color: var(--accent, #2563eb);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+  }
+
+  .edit-charcount {
+    text-align: right;
+    font-size: 11px;
+    color: #9ca3af;
+    margin-top: -4px;
+  }
+
+  .edit-controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .edit-place {
+    flex: 1;
+    min-width: 140px;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 13px;
+    color: #111827;
+    outline: none;
+  }
+
+  .edit-place:focus {
+    border-color: var(--accent, #2563eb);
+  }
+
+  .edit-track {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: #4b5563;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .edit-track input {
+    accent-color: var(--accent, #2563eb);
+    cursor: pointer;
+  }
+
+  .edit-error {
+    margin: 0;
+    font-size: 12px;
+    color: #dc2626;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+
+  .edit-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+    margin-top: 4px;
+  }
+
+  .edit-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 10px;
+    padding: 9px 18px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: transform 0.12s ease, background 0.15s ease;
+  }
+
+  .edit-btn:active {
+    transform: scale(0.97);
+  }
+
+  .edit-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .edit-btn.cancel {
+    background: #f3f4f6;
+    border-color: #e5e7eb;
+    color: #374151;
+  }
+
+  .edit-btn.cancel:hover:not(:disabled) {
+    background: #e5e7eb;
+  }
+
+  .edit-btn.save {
+    background: var(--accent, #2563eb);
+    color: #ffffff;
+  }
+
+  .edit-btn.save:hover:not(:disabled) {
+    background: var(--accent-hover, #1d4ed8);
+  }
+
+  /* ---- History modal ---- */
+  .history-card {
+    width: 100%;
+    max-width: 448px;
+    max-height: 80vh;
+    background: #ffffff;
+    border-radius: 16px;
+    box-shadow: 0 20px 40px rgba(15, 23, 42, 0.18);
+    display: flex;
+    flex-direction: column;
+    animation: popIn 0.2s ease-out;
+    overflow: hidden;
+  }
+
+  .history-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid #f1f5f9;
+    flex-shrink: 0;
+  }
+
+  .history-head h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #111827;
+  }
+
+  .history-body {
+    padding: 16px 20px 20px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .history-current {
+    background: #eff6ff;
+    border: 1px solid #dbeafe;
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+
+  .history-badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #1d4ed8;
+    background: #dbeafe;
+    border-radius: 999px;
+    padding: 2px 8px;
+    margin-bottom: 8px;
+  }
+
+  .history-item {
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    padding: 12px 14px;
+    background: #fafafa;
+  }
+
+  .history-text {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: #1f2937;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
+
+  .history-place {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: #2563eb;
+    font-weight: 500;
+  }
+
+  .history-time {
+    display: block;
+    margin-top: 8px;
+    font-size: 11px;
+    color: #9ca3af;
+  }
+
+  .history-empty {
+    margin: 0;
+    text-align: center;
+    font-size: 13px;
+    color: #9ca3af;
+    padding: 12px 0;
+  }
+
+  .history-meta {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 6px 0 4px;
+    font-size: 12px;
+  }
+
+  .history-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #475569;
+    font-weight: 500;
+    font-size: 11px;
+    line-height: 1;
+    transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  }
+
+  .history-chip.on {
+    background: #dbeafe;
+    color: #1d4ed8;
+  }
+
+  .history-chip.changed {
+    background: #fef3c7;
+    color: #b45309;
+    box-shadow: 0 0 0 1px #fcd34d;
+  }
+
+  .history-text.changed-text {
+    border-left: 3px solid #f59e0b;
+    padding-left: 8px;
+    margin-left: -8px;
   }
 </style>

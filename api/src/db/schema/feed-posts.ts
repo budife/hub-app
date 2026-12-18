@@ -20,4 +20,5 @@ export const feedPosts = pgTable('feed_posts', {
   deletedBy: uuid('deleted_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  editedAt: timestamp('edited_at', { withTimezone: true }),
 });

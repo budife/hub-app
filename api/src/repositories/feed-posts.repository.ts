@@ -1,6 +1,7 @@
 import { eq, desc, isNull, and, count } from 'drizzle-orm';
 import { db } from '../db/drizzle';
 import { feedPosts } from '../db/schema/feed-posts';
+import { postEditHistory } from '../db/schema/post-edit-history';
 import { users } from '../db/schema/users';
 
 export async function create(
@@ -46,6 +47,7 @@ export async function findById(id: string) {
       deletedBy: feedPosts.deletedBy,
       createdAt: feedPosts.createdAt,
       updatedAt: feedPosts.updatedAt,
+      editedAt: feedPosts.editedAt,
     })
     .from(feedPosts)
     .leftJoin(users, eq(feedPosts.userId, users.id))
@@ -70,6 +72,7 @@ export async function findAllForFeed(limit: number = 20, offset: number = 0) {
       deletedBy: feedPosts.deletedBy,
       createdAt: feedPosts.createdAt,
       updatedAt: feedPosts.updatedAt,
+      editedAt: feedPosts.editedAt,
     })
     .from(feedPosts)
     .leftJoin(users, eq(feedPosts.userId, users.id))
@@ -102,6 +105,7 @@ export async function findByUser(userId: string, limit: number = 20, offset: num
       deletedBy: feedPosts.deletedBy,
       createdAt: feedPosts.createdAt,
       updatedAt: feedPosts.updatedAt,
+      editedAt: feedPosts.editedAt,
     })
     .from(feedPosts)
     .leftJoin(users, eq(feedPosts.userId, users.id))
@@ -126,6 +130,7 @@ export async function update(
     photos: any[];
     placeId: string | null;
     placeMention: string | null;
+    trackToCalendar: boolean;
   }>
 ) {
   // Owner check: verify this user owns the post
@@ -134,17 +139,64 @@ export async function update(
     return null;
   }
 
+  // Record edit history when content, place, or calendar flag actually changes
+  const contentChanged = data.content !== undefined && data.content !== existing.content;
+  const placeChanged = data.placeId !== undefined && data.placeId !== existing.placeId;
+  const placeMentionChanged = data.placeMention !== undefined && data.placeMention !== existing.placeMention;
+  const trackChanged = data.trackToCalendar !== undefined && data.trackToCalendar !== existing.trackToCalendar;
+  const contentOrPlaceChanged = contentChanged || placeChanged || placeMentionChanged || trackChanged;
+
+  if (contentOrPlaceChanged) {
+    await db.insert(postEditHistory).values({
+      postId: id,
+      previousContent: existing.content,
+      previousPlace: existing.placeMention || null,
+      previousTrackToCalendar: existing.trackToCalendar,
+      editedBy: userId,
+    });
+  }
+
   const result = await db
     .update(feedPosts)
     .set({
       ...data,
       updatedAt: new Date(),
+      ...(contentOrPlaceChanged ? { editedAt: new Date() } : {}),
     })
     .where(eq(feedPosts.id, id))
     .returning({ id: feedPosts.id });
   const updated = result[0];
   if (!updated) return null;
   return findById(updated.id);
+}
+
+export async function softDeleteAny(id: string, editorUserId: string) {
+  const existing = await findById(id);
+  if (!existing) return null;
+  const result = await db
+    .update(feedPosts)
+    .set({ deletedAt: new Date(), deletedBy: editorUserId })
+    .where(eq(feedPosts.id, id))
+    .returning({ id: feedPosts.id });
+  return result[0] ? true : false;
+}
+
+/** Fetch full edit history for a post, newest first. */
+export async function findEditHistory(postId: string) {
+  const rows = await db
+    .select({
+      id: postEditHistory.id,
+      postId: postEditHistory.postId,
+      previousContent: postEditHistory.previousContent,
+      previousPlace: postEditHistory.previousPlace,
+      previousTrackToCalendar: postEditHistory.previousTrackToCalendar,
+      editedBy: postEditHistory.editedBy,
+      editedAt: postEditHistory.editedAt,
+    })
+    .from(postEditHistory)
+    .where(eq(postEditHistory.postId, postId))
+    .orderBy(desc(postEditHistory.editedAt));
+  return rows;
 }
 
 export async function softDelete(id: string, userId: string) {
@@ -184,6 +236,8 @@ export default {
   findAllForFeed,
   findByUser,
   update,
+  findEditHistory,
   softDelete,
+  softDeleteAny,
   findByPlaceId,
 };

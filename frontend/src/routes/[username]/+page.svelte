@@ -389,6 +389,9 @@
               onReply={(text) => handleReply(post.id, text)}
               isOwner={post.userId === me.id}
               currentUser={me}
+              onEdit={(updated) => {
+                posts = posts.map((p: any) => (p.id === updated.id ? { ...p, ...updated } : p));
+              }}
             />
           {/each}
 

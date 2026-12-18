@@ -82,7 +82,7 @@ async function updatePost(c: Context) {
 
   const id = c.req.param('id');
   const body = await c.req.json();
-  const { content, photos, placeId, placeMention } = body;
+  const { content, photos, placeId, placeMention, trackToCalendar } = body;
 
   try {
     const post = await feedPostsService.updatePost(userId, id, {
@@ -90,11 +90,22 @@ async function updatePost(c: Context) {
       photos,
       placeId,
       placeMention,
+      trackToCalendar,
     });
-
     return c.json({ data: post });
   } catch (err: any) {
     const status = err.statusCode || 400;
+    return c.json({ error: { message: err.message } }, status);
+  }
+}
+
+async function getEditHistory(c: Context) {
+  const id = c.req.param('id');
+  try {
+    const history = await feedPostsService.getEditHistory(id);
+    return c.json({ data: history });
+  } catch (err: any) {
+    const status = err.statusCode || 404;
     return c.json({ error: { message: err.message } }, status);
   }
 }
@@ -111,7 +122,7 @@ async function deletePost(c: Context) {
   const id = c.req.param('id');
 
   try {
-    await feedPostsService.deletePost(userId, id);
+    await feedPostsService.deletePost(userId, id, (c.get('user') as any)?.role);
     return c.json({ message: 'Post deleted' });
   } catch (err: any) {
     const status = err.statusCode || 400;
@@ -252,6 +263,7 @@ export default {
   getPost,
   createPost,
   updatePost,
+  getEditHistory,
   deletePost,
   addReaction,
   removeReaction,

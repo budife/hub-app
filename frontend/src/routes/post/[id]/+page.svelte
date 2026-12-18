@@ -96,6 +96,9 @@
         onReply={handleReply}
         isOwner={data.post.userId === data.user?.id}
         currentUser={data.user}
+        onEdit={(updated) => {
+          post = { ...post, ...updated };
+        }}
       />
   </div>
 </div>

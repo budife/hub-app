@@ -153,12 +153,10 @@ async function updatePost(userId, postId, body, role) {
     throw err;
   }
 
-  const isAdmin = role === 'admin';
-  const isOwner = existing.userId === userId;
-
-  if (!isOwner && !isAdmin) {
-    const err = new Error('Post not found');
-    (err as any).statusCode = 404;
+  // Strict owner-only edit: admins can delete any post but never edit one.
+  if (existing.userId !== userId) {
+    const err = new Error('Forbidden');
+    (err as any).statusCode = 403;
     throw err;
   }
 
@@ -166,9 +164,7 @@ async function updatePost(userId, postId, body, role) {
   if (planStatus === 'done' && completedAt === undefined) payload.completedAt = new Date();
   if ((planStatus === 'idea' || planStatus === 'scheduled') && completedAt === undefined) payload.completedAt = null;
 
-  const post = isAdmin && !isOwner
-    ? await postsRepo.updateAny(postId, userId, payload)
-    : await postsRepo.update(postId, userId, payload);
+  const post = await postsRepo.update(postId, userId, payload);
   if (!post) {
     const err = new Error('Post not found');
     (err as any).statusCode = 404;
