@@ -310,10 +310,10 @@
     if (!mounted) return;
 
     map = L.map(mapEl, { zoomControl: false }).setView([-6.2, 106.816], 12);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
@@ -1590,6 +1590,12 @@
     background: var(--accent);
     border-color: var(--accent);
     color: #fff;
+  }
+  :global(.leaflet-tile-pane) {
+    filter: saturate(0.65) brightness(1.04) contrast(0.95);
+  }
+  :global(.leaflet-tile-pane) img {
+    background: transparent;
   }
   /* Leaflet popup card */
   :global(.leaflet-popup-content-wrapper) {
