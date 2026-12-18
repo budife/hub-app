@@ -77,14 +77,20 @@
   }
 
   function addMarker(pin: Pin) {
-    const m = L.marker([pin.lat, pin.lng]).addTo(map);
+    const icon = L.divIcon({
+      className: '',
+      html: '<span style="width:16px;height:16px;border-radius:50%;background:#16a34a;border:3px solid #fff;box-shadow:0 0 0 2px rgba(22,163,74,.35);display:block"></span>',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8],
+    });
+    const m = L.marker([pin.lat, pin.lng], { icon }).addTo(map);
     const pinReviews = reviews.filter(r => r.pinId === pin.id);
     const avgRating = pinReviews.length > 0
       ? pinReviews.reduce((sum, r) => sum + r.rating, 0) / pinReviews.length
       : 0;
     const popupContent = `
-      <b>${pin.name.replace(/</g, '<')}</b>
-      ${pin.note ? '<br>' + pin.note.replace(/</g, '<') : ''}
+      <b>${esc(pin.name)}</b>
+      ${pin.note ? '<br>' + esc(pin.note) : ''}
       <br><small>${new Date(pin.createdAt).toLocaleDateString('id-ID')}</small>
       ${pinReviews.length > 0 ? `<br><span style="color:#FFB800">★ ${avgRating.toFixed(1)} (${pinReviews.length} review)</span>` : ''}
     `;
@@ -305,6 +311,7 @@
   }
 
   function deletePin(id: string) {
+    if (!confirm('Hapus pin ini? Review ikut terhapus.')) return;
     reviews = reviews.filter(r => r.pinId !== id);
     removeMarker(id);
     pins = pins.filter(p => p.id !== id);
@@ -364,7 +371,7 @@
             <span class="track" aria-hidden="true"><span class="thumb"></span></span>
             <span class="switch-label">Posts with location</span>
           </label>
-          <button class="ghost-btn" onclick={clearAll}>Clear all</button>
+          <button class="ghost-btn" onclick={clearAll}>Hapus pin lokal</button>
         </div>
       {/if}
     </div>
@@ -385,6 +392,7 @@
             bind:value={reviewDraft.placeName}
             placeholder="Contoh: Warung Makan Bu Siti, Mall Kelapa Gading"
             required
+            disabled={!!editingPin}
           />
         </div>
 
@@ -476,8 +484,8 @@
                     <span class="review-count">★ {getReviewsForPin(pin.id).length} review</span>
                   {/if}
                 </button>
-                <button class="pin-review" onclick={() => openReviewForPin(pin)} aria-label="Add Review">★</button>
-                <button class="pin-del" onclick={() => deletePin(pin.id)} aria-label="Delete">×</button>
+                <button class="pin-review" onclick={() => openReviewForPin(pin)} aria-label="Tambah review">★</button>
+                <button class="pin-del" onclick={() => deletePin(pin.id)} aria-label="Hapus pin">×</button>
               </div>
             {/each}
           {/if}
@@ -911,6 +919,11 @@
     background: var(--bg);
     color: var(--text);
     transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .field input:disabled,
+  .field textarea:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
   }
   .field input:focus,
   .field textarea:focus {

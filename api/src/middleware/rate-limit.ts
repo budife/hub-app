@@ -12,6 +12,8 @@ export const RATE_RULES: Record<string, { max: number; windowMs: number }> = {
   'POST /forgot-password': { max: 5, windowMs: 15 * 60 * 1000 },
   'POST /reset-password': { max: 5, windowMs: 15 * 60 * 1000 },
   'GET /verify': { max: 60, windowMs: 15 * 60 * 1000 },
+  // Public place search proxy: 30/min per IP.
+  'GET /geo/search': { max: 30, windowMs: 60 * 1000 },
   // Posts write endpoints (create/update/delete/to-feed): 5 per 15 min per IP
   'POST /posts': { max: 5, windowMs: 15 * 60 * 1000 },
   'PATCH /posts': { max: 10, windowMs: 15 * 60 * 1000 },
