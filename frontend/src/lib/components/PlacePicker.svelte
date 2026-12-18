@@ -22,6 +22,7 @@
   let results = $state<any[]>([]);
   let open = $state(false);
   let loading = $state(false);
+  let error = $state('');
   let timer: ReturnType<typeof setTimeout> | undefined;
   let session = 0;
 
@@ -34,15 +35,19 @@
     }
     const id = ++session;
     loading = true;
+    error = '';
     try {
       const res = await feed.searchPlaces(term, 5);
       if (id !== session) return;
       results = res?.places ?? res ?? [];
       open = results.length > 0;
-    } catch {
+    } catch (err: any) {
       if (id === session) {
         results = [];
         open = false;
+        error = err?.status === 429
+          ? 'Terlalu banyak pencarian. Coba lagi sebentar.'
+          : 'Pencarian tempat sedang gangguan. Coba lagi.';
       }
     } finally {
       if (id === session) loading = false;
@@ -154,6 +159,10 @@
 
   {#if loading}
     <div class="place-loading" aria-live="polite">Mencari…</div>
+  {/if}
+
+  {#if error}
+    <div class="place-error" role="alert">{error}</div>
   {/if}
 </div>
 
@@ -287,5 +296,19 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     padding: 4px 8px;
+  }
+
+  .place-error {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    background: var(--bg-elevated);
+    border: 1px solid #ef4444;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 11px;
+    color: #b91c1c;
+    z-index: 11;
   }
 </style>
