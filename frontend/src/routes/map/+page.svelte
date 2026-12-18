@@ -59,32 +59,61 @@
 
   const PINS_STORE = 'mapPins';
   const REVIEWS_STORE = 'mapReviews';
-
-  function persistPins() {
-    try {
-      localStorage.setItem(PINS_STORE, JSON.stringify(pins));
-    } catch (err) {
-      if (isQuotaError(err)) {
-        alert('Penyimpanan penuh. Hapus beberapa pin/foto dulu, lalu coba lagi.');
-      }
-    }
-  }
-
-  function persistReviews() {
-    try {
-      localStorage.setItem(REVIEWS_STORE, JSON.stringify(reviews));
-    } catch (err) {
-      if (isQuotaError(err)) {
-        alert('Penyimpanan penuh. Hapus beberapa pin/foto dulu, lalu coba lagi.');
-      }
-    }
-  }
+  const MAP_STATE_URL = '/api/map/state';
 
   function isQuotaError(err: unknown): boolean {
     return err instanceof DOMException && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED');
   }
 
-  function loadData() {
+  async function syncToServer(nextPins: Pin[], nextReviews: Review[]): Promise<boolean> {
+    try {
+      const res = await fetch(MAP_STATE_URL, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pins: nextPins, reviews: nextReviews }),
+      });
+      if (!res.ok) {
+        const err: any = await res.json().catch(() => null);
+        throw new Error(err?.error?.message || 'Save failed');
+      }
+    } catch (err) {
+      console.error('[map] sync to server failed', err);
+      return false;
+    }
+    // Only cache locally after the server accepted the data.
+    try {
+      localStorage.setItem(PINS_STORE, JSON.stringify(nextPins));
+      localStorage.setItem(REVIEWS_STORE, JSON.stringify(nextReviews));
+    } catch (err) {
+      if (isQuotaError(err)) {
+        alert('Penyimpanan penuh. Hapus beberapa pin/foto dulu, lalu coba lagi.');
+      }
+    }
+    return true;
+  }
+
+  async function loadData() {
+    let server: any = null;
+    let hasServer = false;
+    try {
+      const res = await fetch(MAP_STATE_URL, { credentials: 'include' });
+      if (res.ok) {
+        server = await res.json();
+        hasServer = server && server.updatedAt != null;
+      }
+    } catch { /* fall back to local cache */ }
+
+    if (hasServer) {
+      pins = server.pins ?? [];
+      reviews = server.reviews ?? [];
+      try {
+        localStorage.setItem(PINS_STORE, JSON.stringify(pins));
+        localStorage.setItem(REVIEWS_STORE, JSON.stringify(reviews));
+      } catch { /* cache only */ }
+      return;
+    }
+
     try {
       const rawPins = localStorage.getItem(PINS_STORE);
       if (rawPins) pins = JSON.parse(rawPins);
@@ -93,6 +122,11 @@
       const rawReviews = localStorage.getItem(REVIEWS_STORE);
       if (rawReviews) reviews = JSON.parse(rawReviews);
     } catch { reviews = []; }
+
+    // One-time migration: no server row yet but local cache has data.
+    if ((pins.length > 0 || reviews.length > 0) && !hasServer) {
+      await syncToServer(pins, reviews);
+    }
   }
 
   function addMarker(pin: Pin) {
@@ -203,7 +237,7 @@
   onMount(async () => {
     L = (await import('leaflet')).default;
 
-    loadData();
+    await loadData();
 
     map = L.map(mapEl).setView([-6.2, 106.816], 12);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -324,6 +358,7 @@
       })
     );
 
+    let ok: boolean;
     if (editingPin) {
       const review: Review = {
         id: crypto.randomUUID(),
@@ -335,6 +370,11 @@
         photos: photoB64,
         createdAt: new Date().toISOString(),
       };
+      ok = await syncToServer(pins, [...reviews, review]);
+      if (!ok) {
+        alert('Gagal menyimpan ke server. Coba lagi.');
+        return;
+      }
       reviews = [...reviews, review];
     } else {
       const pin: Pin = {
@@ -345,9 +385,6 @@
         note: reviewDraft.reviewText.trim(),
         createdAt: new Date().toISOString(),
       };
-      pins = [...pins, pin];
-      addMarker(pin);
-
       const review: Review = {
         id: crypto.randomUUID(),
         pinId: pin.id,
@@ -358,30 +395,42 @@
         photos: photoB64,
         createdAt: new Date().toISOString(),
       };
+      ok = await syncToServer([...pins, pin], [...reviews, review]);
+      if (!ok) {
+        alert('Gagal menyimpan ke server. Coba lagi.');
+        return;
+      }
+      pins = [...pins, pin];
       reviews = [...reviews, review];
+      addMarker(pin);
     }
-
-    persistPins();
-    persistReviews();
     closeReviewForm();
   }
 
-  function deletePin(id: string) {
+  async function deletePin(id: string) {
     if (!confirm('Hapus pin ini? Review ikut terhapus.')) return;
-    reviews = reviews.filter(r => r.pinId !== id);
+    const nextPins = pins.filter(p => p.id !== id);
+    const nextReviews = reviews.filter(r => r.pinId !== id);
+    const ok = await syncToServer(nextPins, nextReviews);
+    if (!ok) {
+      alert('Gagal menghapus di server. Coba lagi.');
+      return;
+    }
+    pins = nextPins;
+    reviews = nextReviews;
     removeMarker(id);
-    pins = pins.filter(p => p.id !== id);
-    persistPins();
-    persistReviews();
   }
 
-  function clearAll() {
+  async function clearAll() {
     if (!confirm('Hapus semua pin & review?')) return;
-    Object.keys(markers).forEach(removeMarker);
+    const ok = await syncToServer([], []);
+    if (!ok) {
+      alert('Gagal menghapus di server. Coba lagi.');
+      return;
+    }
     pins = [];
     reviews = [];
-    persistPins();
-    persistReviews();
+    Object.keys(markers).forEach(removeMarker);
   }
 
   function focus(pin: Pin) {

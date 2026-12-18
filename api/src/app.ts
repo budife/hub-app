@@ -22,6 +22,7 @@ import userColorsRoutes from './routes/user-colors.routes';
 // clear redirect signal instead of a bare 404. Self-contained (no controller).
 import invitesRoutes from './routes/invites.routes';
 import scrapBookRoutes from './routes/scrap-book.routes';
+import mapStateRoutes from './routes/map-state.routes';
 import geoRoutes from './routes/geo.routes';
 
 const app = new Hono();
@@ -72,6 +73,7 @@ app.route('/api/notifications', notificationsRoutes);
 app.route('/api/users', usersRoutes);
 app.route('/api/invites', invitesRoutes);
 app.route('/api/scrap-book', scrapBookRoutes);
+app.route('/api/map/state', mapStateRoutes);
 app.route('/api/geo', geoRoutes);
 app.route('/api', realtimeRoutes);
 
