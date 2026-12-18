@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { getUser } from '../../lib/auth';
 
   type Pin = {
     id: string;
@@ -32,6 +33,14 @@
     photos?: string[];
   };
 
+  type FilterMode = 'all' | 'reviewed' | 'feed';
+
+  const MAP_FILTERS: { key: FilterMode; label: string }[] = [
+    { key: 'all', label: 'Semua' },
+    { key: 'reviewed', label: 'Review' },
+    { key: 'feed', label: 'Dari Feed' },
+  ];
+
   let pins = $state<Pin[]>([]);
   let reviews = $state<Review[]>([]);
   let posts = $state<PostPin[]>([]);
@@ -43,11 +52,15 @@
   let showReviewForm = $state(false);
   let editingPin: Pin | null = $state(null);
   let mapEl: HTMLDivElement;
-  let map: any = null;
   let markers: Record<string, any> = {};
   let tempMarker: any = null;
   let L: any = null;
+  let map = $state<any>(null);
   let isMobile = $state(false);
+  let ownerName = 'budd';
+  let dragOver = $state(false);
+  let filterMode = $state<FilterMode>('all');
+  let searchQuery = $state('');
 
   let reviewDraft = $state({
     placeName: '',
@@ -137,18 +150,44 @@
       iconAnchor: [8, 8],
     });
     const m = L.marker([pin.lat, pin.lng], { icon }).addTo(map);
-    const pinReviews = reviews.filter(r => r.pinId === pin.id);
-    const avgRating = pinReviews.length > 0
-      ? pinReviews.reduce((sum, r) => sum + r.rating, 0) / pinReviews.length
-      : 0;
-    const popupContent = `
-      <b>${esc(pin.name)}</b>
-      ${pin.note ? '<br>' + esc(pin.note) : ''}
-      <br><small>${new Date(pin.createdAt).toLocaleDateString('id-ID')}</small>
-      ${pinReviews.length > 0 ? `<br><span style="color:#FFB800">★ ${avgRating.toFixed(1)} (${pinReviews.length} review)</span>` : ''}
-    `;
-    m.bindPopup(popupContent);
+    m.bindPopup(pinPopupHTML(pin));
+    m.on('popupopen', () => {
+      const node = m.getPopup()?.getContentNode() as HTMLElement | null;
+      node?.querySelector<HTMLElement>('[data-review-pin]')?.addEventListener('click', () => {
+        m.closePopup();
+        openReviewForPin(pin);
+      });
+    });
     markers[pin.id] = m;
+  }
+
+  function pinPopupHTML(pin: Pin): string {
+    const review = latestReview(pin.id);
+    const rating = pinRating(pin);
+    const photo = review?.photos?.[0] ?? '';
+    const date = pinVisitDate(pin);
+    return `
+      <div class="popup-card">
+        ${photo
+          ? `<div class="popup-photo"><img src="${photo}" alt="${esc(pin.name)}" /></div>`
+          : `<div class="popup-photo popup-photo-empty">🗺️</div>`}
+        <div class="popup-body">
+          <div class="popup-head">
+            <span class="popup-avatar">${esc(ownerInitials(ownerName))}</span>
+            <div class="popup-head-text">
+              <div class="popup-title">${esc(ownerName)}</div>
+              <div class="popup-sub">${esc(formatDate(date))}</div>
+            </div>
+          </div>
+          <div class="popup-meta">
+            <span class="popup-badge">📍 ${esc(pin.name)}</span>
+            ${rating ? `<span class="popup-stars">★ ${rating.avg.toFixed(1)} <small>(${rating.count} review)</small></span>` : ''}
+          </div>
+          <p class="popup-text">${esc(pinText(pin)) || 'Belum ada review.'}</p>
+          <button class="popup-action" type="button" data-review-pin="${pin.id}">Tambah review</button>
+        </div>
+      </div>
+    `;
   }
 
   function removeMarker(id: string) {
@@ -159,7 +198,12 @@
   }
 
   function esc(s: string) {
-    return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return (s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   let postMarkers: Record<string, any> = {};
@@ -173,17 +217,29 @@
       iconAnchor: [8, 8],
     });
     const m = L.marker([post.placeLat, post.placeLng], { icon }).addTo(map);
-    const content = `
-      <div style="max-width:220px">
-        <b>${esc(post.userName)}</b><br>
-        <small>${new Date(post.createdAt).toLocaleDateString('id-ID')}</small><br>
-        ${post.placeMention ? `<span style="color:#2563eb">${esc(post.placeMention)}</span><br>` : ''}
-        ${esc(post.content.slice(0, 220))}${post.content.length > 220 ? '…' : ''}<br>
-        ${post.photos?.[0] ? `<img src="${post.photos[0]}" alt="" style="max-width:200px;border-radius:6px"><br>` : ''}
-        <a href="/post/${post.id}">Buka post</a>
+    const photo = post.photos?.[0] ?? '';
+    const mention = post.placeMention ? post.placeMention.replace(/^@/, '') : '';
+    m.bindPopup(`
+      <div class="popup-card">
+        ${photo
+          ? `<div class="popup-photo"><img src="${photo}" alt="" /></div>`
+          : `<div class="popup-photo popup-photo-empty">📷</div>`}
+        <div class="popup-body">
+          <div class="popup-head">
+            <span class="popup-avatar">${esc(ownerInitials(post.userName))}</span>
+            <div class="popup-head-text">
+              <div class="popup-title">${esc(post.userName)}</div>
+              <div class="popup-sub">${esc(formatDate(post.createdAt))}</div>
+            </div>
+          </div>
+          <div class="popup-meta">
+            ${mention ? `<span class="popup-badge">📍 @${esc(mention)}</span>` : ''}
+          </div>
+          <p class="popup-text">${esc(post.content) || 'Belum ada isi.'}</p>
+          <a class="popup-action" href="/post/${post.id}">Buka post</a>
+        </div>
       </div>
-    `;
-    m.bindPopup(content);
+    `);
     postMarkers[post.id] = m;
   }
 
@@ -207,8 +263,7 @@
       const returned = Array.isArray(list) ? list.length : 0;
       postsOffset += returned;
       postsHasMore = returned > 0 && postsOffset < (json.pagination?.count ?? Infinity);
-      clearPostMarkers();
-      if (showPosts) posts.forEach(addPostMarker);
+      renderMarkers();
     } catch (e) {
       console.error('failed to load feed posts for map', e);
     } finally {
@@ -218,8 +273,7 @@
 
   function togglePosts(show: boolean) {
     showPosts = show;
-    clearPostMarkers();
-    if (show) posts.forEach(addPostMarker);
+    renderMarkers();
   }
 
   onMount(() => {
@@ -237,14 +291,19 @@
   onMount(async () => {
     L = (await import('leaflet')).default;
 
+    getUser().then((u: any) => {
+      if (u?.username) ownerName = u.username;
+    });
+
     await loadData();
 
-    map = L.map(mapEl).setView([-6.2, 106.816], 12);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    map = L.map(mapEl, { zoomControl: false }).setView([-6.2, 106.816], 12);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap',
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
     }).addTo(map);
-    L.control.zoom({ position: 'topright' }).addTo(map);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
     pins.forEach(addMarker);
@@ -260,16 +319,27 @@
         visitDate: new Date().toISOString().split('T')[0],
         photos: [],
       };
+      clearPhotoUrls();
       if (tempMarker) tempMarker.remove();
       tempMarker = L.marker([e.latlng.lat, e.latlng.lng]).addTo(map);
       showReviewForm = true;
       sidebarOpen = true;
     });
+  });
 
-    $effect(() => {
-      sidebarOpen;
-      if (map) map.invalidateSize();
-    });
+  $effect(() => {
+    searchQuery;
+    filterMode;
+    showPosts;
+    pins;
+    posts;
+    renderMarkers();
+  });
+
+  $effect(() => {
+    sidebarOpen;
+    const timer = setTimeout(() => map?.invalidateSize(), 300);
+    return () => clearTimeout(timer);
   });
 
   onDestroy(() => {
@@ -285,6 +355,7 @@
       visitDate: new Date().toISOString().split('T')[0],
       photos: [],
     };
+    clearPhotoUrls();
     showReviewForm = true;
     sidebarOpen = true;
   }
@@ -299,16 +370,40 @@
       visitDate: '',
       photos: [],
     };
+    clearPhotoUrls();
     if (tempMarker) {
       tempMarker.remove();
       tempMarker = null;
     }
   }
 
+  let photoUrls = $state<string[]>([]);
+
+  function addFiles(files: FileList | File[]) {
+    const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    const take = incoming.slice(0, 10 - reviewDraft.photos.length);
+    if (take.length === 0) return;
+    reviewDraft.photos = [...reviewDraft.photos, ...take];
+    photoUrls = [...photoUrls, ...take.map((f) => URL.createObjectURL(f))];
+  }
+
+  function removePhoto(index: number) {
+    const removed = reviewDraft.photos[index];
+    if (removed) URL.revokeObjectURL(photoUrls[index]);
+    reviewDraft.photos = reviewDraft.photos.filter((_, i) => i !== index);
+    photoUrls = photoUrls.filter((_, i) => i !== index);
+  }
+
+  function clearPhotoUrls() {
+    photoUrls.forEach((u) => URL.revokeObjectURL(u));
+    photoUrls = [];
+  }
+
   function handlePhotos(e: Event) {
     const input = e.target as HTMLInputElement;
     if (input.files) {
-      reviewDraft.photos = [...reviewDraft.photos, ...Array.from(input.files)].slice(0, 10);
+      addFiles(input.files);
+      input.value = '';
     }
   }
 
@@ -442,6 +537,68 @@
     return reviews.filter(r => r.pinId === pinId);
   }
 
+  function ownerInitials(name: string) {
+    return (name || 'B').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'B';
+  }
+
+  function latestReview(pinId: string) {
+    const list = reviews.filter(r => r.pinId === pinId);
+    if (list.length === 0) return null;
+    return [...list].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+  }
+
+  function pinPhoto(pin: Pin) {
+    return latestReview(pin.id)?.photos?.[0] ?? '';
+  }
+
+  function pinVisitDate(pin: Pin) {
+    return latestReview(pin.id)?.visitDate || pin.createdAt;
+  }
+
+  function pinText(pin: Pin) {
+    return latestReview(pin.id)?.reviewText || pin.note || '';
+  }
+
+  function pinRating(pin: Pin) {
+    const list = reviews.filter(r => r.pinId === pin.id);
+    if (list.length === 0) return null;
+    const avg = list.reduce((sum, r) => sum + r.rating, 0) / list.length;
+    return { avg, count: list.length };
+  }
+
+  function matchesQuery(...parts: Array<string | null | undefined>) {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return parts.some((p) => (p || '').toLowerCase().includes(q));
+  }
+
+  function visiblePin(pin: Pin) {
+    if (filterMode === 'feed') return false;
+    if (filterMode === 'reviewed' && getReviewsForPin(pin.id).length === 0) return false;
+    return matchesQuery(pin.name, pin.note);
+  }
+
+  function visiblePost(post: PostPin) {
+    if (filterMode === 'reviewed') return false;
+    return matchesQuery(post.content, post.placeMention, post.userName);
+  }
+
+  function renderMarkers() {
+    if (!map) return;
+    Object.values(markers).forEach((m) => m.remove());
+    markers = {};
+    Object.values(postMarkers).forEach((m) => m.remove());
+    postMarkers = {};
+    pins.forEach((pin) => {
+      if (visiblePin(pin)) addMarker(pin);
+    });
+    if (filterMode !== 'reviewed' && showPosts) {
+      posts.forEach((post) => {
+        if (visiblePost(post)) addPostMarker(post);
+      });
+    }
+  }
+
   function formatDate(d: string) {
     return new Date(d).toLocaleDateString('id-ID');
   }
@@ -465,6 +622,7 @@
           visitDate: new Date().toISOString().split('T')[0],
           photos: [],
         };
+        clearPhotoUrls();
         showReviewForm = true;
         sidebarOpen = true;
       },
@@ -482,7 +640,7 @@
 
 <div class="mp-app">
   {#if sidebarOpen && isMobile}
-    <div class="scrim" onclick={() => (sidebarOpen = false)} aria-label="Tutup panel"></div>
+    <button type="button" class="scrim" aria-label="Tutup panel" onclick={() => (sidebarOpen = false)}></button>
   {/if}
 
   <aside class="sidebar" class:collapsed={!sidebarOpen} class:with-form={showReviewForm}>
@@ -505,8 +663,8 @@
             <span class="track" aria-hidden="true"><span class="thumb"></span></span>
             <span class="switch-label">Posts with location</span>
           </label>
-          <button class="ghost-btn" onclick={clearAll}>Hapus pin lokal</button>
           <button class="ghost-btn gps-btn" onclick={useMyLocation} title="Pakai lokasi saya">📍</button>
+          <button class="ghost-btn load-local" onclick={clearAll}>Hapus pin lokal</button>
         </div>
       {/if}
     </div>
@@ -532,8 +690,8 @@
         </div>
 
         <div class="field">
-          <label>Rating <span>*</span></label>
-          <div class="rating-input">
+          <div class="field-label" id="rating-label">Rating <span>*</span></div>
+          <div class="rating-input" role="group" aria-labelledby="rating-label">
             {#each [1, 2, 3, 4, 5] as star}
               <button
                 type="button"
@@ -571,16 +729,43 @@
         </div>
 
         <div class="field">
-          <label>Foto (max 10)</label>
-          <input type="file" id="photos" accept="image/*" multiple onchange={handlePhotos} />
+          <div class="field-label" id="photo-label">Foto (max 10)</div>
+          <label
+            class="dropzone"
+            class:dragover={dragOver}
+            ondragover={(e) => {
+              e.preventDefault();
+              dragOver = true;
+            }}
+            ondragleave={() => (dragOver = false)}
+            ondrop={(e) => {
+              e.preventDefault();
+              dragOver = false;
+              const files = (e as DragEvent).dataTransfer?.files;
+              if (files) addFiles(files);
+            }}
+          >
+            <input
+              type="file"
+              id="photos"
+              accept="image/*"
+              multiple
+              aria-labelledby="photo-label"
+              onchange={handlePhotos}
+            />
+            <span class="dropzone-icon" aria-hidden="true">📷</span>
+            <span class="dropzone-text">Klik atau tarik foto ke sini</span>
+            <span class="dropzone-hint">PNG, JPG · maks 10</span>
+          </label>
           {#if reviewDraft.photos.length}
             <div class="photo-preview">
-              {#each reviewDraft.photos as photo}
+              {#each reviewDraft.photos as photo, i (i)}
                 <div class="preview-item">
-                  <img src={URL.createObjectURL(photo)} alt="Preview" />
+                  <img src={photoUrls[i]} alt={`Foto ${i + 1}`} />
                   <button
                     type="button"
-                    onclick={() => (reviewDraft.photos = reviewDraft.photos.filter((p) => p !== photo))}
+                    onclick={() => removePhoto(i)}
+                    aria-label="Hapus foto"
                   >
                     ×
                   </button>
@@ -638,6 +823,20 @@
   </aside>
 
   <main class="map-container">
+    <div class="map-tools">
+      <div class="map-search">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
+        <input type="search" bind:value={searchQuery} placeholder="Cari tempat atau lokasi..." aria-label="Cari tempat" />
+        {#if searchQuery}
+          <button type="button" class="search-clear" onclick={() => (searchQuery = '')} aria-label="Bersihkan pencarian">×</button>
+        {/if}
+      </div>
+      <div class="map-filters">
+        {#each MAP_FILTERS as f (f.key)}
+          <button type="button" class:active={filterMode === f.key} onclick={() => (filterMode = f.key)}>{f.label}</button>
+        {/each}
+      </div>
+    </div>
     {#if !sidebarOpen}
       <button class="toggle-btn" onclick={() => (sidebarOpen = true)} aria-label="Buka panel">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
@@ -667,20 +866,25 @@
     flex-direction: column;
     overflow: hidden;
     flex-shrink: 0;
-    transition: width 0.25s ease;
+    transition: width 0.3s ease, border-color 0.3s ease, opacity 0.3s ease;
   }
   .sidebar.collapsed {
-    display: none;
+    width: 0 !important;
+    border-right: 0;
+    opacity: 0;
+    pointer-events: none;
+    overflow: hidden;
   }
   .sidebar.with-form {
     width: 460px;
   }
   .sidebar-head {
-    padding: 16px;
+    padding: 14px 20px;
     border-bottom: 1px solid var(--border);
     background: rgba(255, 255, 255, 0.65);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
+    flex-shrink: 0;
   }
   .brand {
     display: flex;
@@ -730,10 +934,14 @@
   }
   .toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 8px;
     margin-top: 12px;
+  }
+  .load-local {
+    flex: 1 1 100%;
   }
   .switch {
     display: flex;
@@ -818,8 +1026,11 @@
   .pins-list {
     overflow-y: auto;
     flex: 1;
-    padding: 12px;
+    padding: 12px 20px 16px;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
   .pin-item {
     display: flex;
@@ -935,11 +1146,16 @@
   }
   .sidebar-foot {
     flex-shrink: 0;
-    padding: 10px 16px;
+    padding: 12px 20px;
     border-top: 1px solid var(--border);
     font-size: 12px;
     color: var(--text-muted);
     background: rgba(255, 255, 255, 0.7);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
   }
   .count {
     font-weight: 600;
@@ -985,8 +1201,15 @@
       display: block;
       position: fixed;
       inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      padding: 0;
+      font: inherit;
+      cursor: pointer;
       background: rgba(15, 23, 42, 0.35);
-      z-index: 40;
+      z-index: 1100;
+      appearance: none;
     }
     .sidebar {
       position: fixed;
@@ -994,11 +1217,17 @@
       bottom: 0;
       left: 0;
       width: min(340px, 88vw);
-      z-index: 50;
+      z-index: 1200;
       box-shadow: 0 0 40px rgba(15, 23, 42, 0.25);
     }
     .sidebar.with-form {
       width: min(460px, 92vw);
+    }
+    .map-tools {
+      top: 72px;
+      right: 12px;
+      left: 12px;
+      width: auto;
     }
     .toggle-btn {
       top: 12px;
@@ -1010,7 +1239,8 @@
   .review-form-panel {
     display: flex;
     flex-direction: column;
-    height: 100%;
+    flex: 1;
+    min-height: 0;
     overflow: hidden;
     padding: 0;
   }
@@ -1018,38 +1248,50 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 1rem;
+    padding: 16px 20px 20px;
+  }
+  .form-scroll > .field + .field {
+    margin-top: 16px;
   }
   .form-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 1rem;
-    padding-bottom: 0.75rem;
+    flex-shrink: 0;
+    margin: 0;
+    padding: 14px 20px;
     border-bottom: 1px solid var(--border);
   }
   .form-header h3 {
     margin: 0;
-    font-size: 1.1rem;
+    font-size: 1.05rem;
     font-weight: 700;
     color: var(--accent);
+    line-height: 1.3;
   }
   .close-btn {
-    background: none;
-    border: none;
-    font-size: 1.5rem;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    font-size: 1.25rem;
     color: var(--text-muted);
     cursor: pointer;
-    padding: 0;
+    display: grid;
+    place-items: center;
     line-height: 1;
+    flex-shrink: 0;
   }
   .close-btn:hover {
     color: var(--accent);
+    background: var(--accent-bg);
   }
   .field {
-    margin-bottom: 1rem;
+    margin: 0;
   }
-  .field label {
+  .field label,
+  .field-label {
     display: block;
     font-size: 0.8rem;
     font-weight: 600;
@@ -1077,11 +1319,12 @@
     opacity: 0.65;
     cursor: not-allowed;
   }
-  .field input:focus,
+  .field input[type="text"]:focus,
+  .field input[type="date"]:focus,
   .field textarea:focus {
     outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-glow);
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
   }
   .field textarea {
     resize: vertical;
@@ -1121,19 +1364,67 @@
     color: var(--accent);
     margin-left: 0.4rem;
   }
+  .dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+    min-height: 104px;
+    padding: 14px 12px;
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 12px;
+    background: var(--bg);
+    color: var(--text-muted);
+    cursor: pointer;
+    text-align: center;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
+  }
+  .dropzone:hover,
+  .dropzone.dragover {
+    border-color: #2563eb;
+    background: rgba(37, 99, 235, 0.04);
+    color: #2563eb;
+  }
+  .dropzone input[type="file"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .dropzone-icon {
+    font-size: 22px;
+    line-height: 1;
+  }
+  .dropzone-text {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .dropzone:hover .dropzone-text,
+  .dropzone.dragover .dropzone-text {
+    color: #2563eb;
+  }
+  .dropzone-hint {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+  }
   .photo-preview {
     display: flex;
-    gap: 0.5rem;
+    gap: 6px;
     flex-wrap: wrap;
-    margin-top: 0.5rem;
+    margin-top: 8px;
   }
   .preview-item {
     position: relative;
-    width: 60px;
-    height: 60px;
-    border-radius: 8px;
+    width: 64px;
+    height: 64px;
+    border-radius: 12px;
     overflow: hidden;
     border: 1px solid var(--border);
+    flex-shrink: 0;
   }
   .preview-item img {
     width: 100%;
@@ -1144,14 +1435,14 @@
     position: absolute;
     top: 2px;
     right: 2px;
-    width: 18px;
-    height: 18px;
+    width: 22px;
+    height: 22px;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.6);
+    background: rgba(0, 0, 0, 0.65);
     color: #fff;
     border: none;
     cursor: pointer;
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1;
     display: flex;
     align-items: center;
@@ -1162,18 +1453,23 @@
   }
   .form-actions {
     display: flex;
-    gap: 0.75rem;
-    margin-top: 0.5rem;
+    gap: 10px;
+    margin: 0;
+    padding: 12px 20px 16px;
+    border-top: 1px solid var(--border);
+    background: #fff;
+    flex-shrink: 0;
   }
   .form-actions button {
     flex: 1;
     border: none;
-    border-radius: 10px;
-    padding: 0.75rem;
+    border-radius: 12px;
+    padding: 12px 16px;
     font-size: 0.9rem;
     font-weight: 600;
     cursor: pointer;
-    transition: background 0.15s, transform 0.1s;
+    transition: background 0.15s;
+    min-height: 44px;
   }
   .form-actions .primary {
     background: var(--accent);
@@ -1181,7 +1477,6 @@
   }
   .form-actions .primary:hover {
     background: #b01440;
-    transform: translateY(-1px);
   }
   .form-actions .secondary {
     background: var(--surface-solid);
@@ -1190,5 +1485,213 @@
   }
   .form-actions .secondary:hover {
     background: var(--border);
+  }
+  /* Map search & filters */
+  .map-tools {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 900;
+    width: min(420px, calc(100% - 28px));
+    pointer-events: none;
+  }
+  .map-tools > * {
+    pointer-events: auto;
+  }
+  .map-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .map-search svg {
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .map-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .map-search input::placeholder {
+    color: var(--text-muted);
+  }
+  .map-search input[type="search"]::-webkit-search-cancel-button {
+    display: none;
+  }
+  .search-clear {
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--bg);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    font-size: 14px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .search-clear:hover {
+    background: var(--accent-bg);
+    color: var(--accent);
+  }
+  .map-filters {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .map-filters button {
+    flex: 1;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .map-filters button:hover {
+    border-color: var(--border-strong);
+  }
+  .map-filters button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  /* Leaflet popup card */
+  :global(.leaflet-popup-content-wrapper) {
+    padding: 0;
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  :global(.leaflet-popup-content) {
+    margin: 0;
+  }
+  :global(.leaflet-popup-tip) {
+    box-shadow: none;
+  }
+  :global(.popup-card) {
+    width: 280px;
+    max-width: calc(100vw - 40px);
+    overflow: hidden;
+    border-radius: 16px;
+    background: #fff;
+  }
+  :global(.popup-photo) {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    display: block;
+    background: var(--bg);
+  }
+  :global(.popup-photo-empty) {
+    display: grid;
+    place-items: center;
+    font-size: 28px;
+    color: var(--text-muted);
+  }
+  :global(.popup-body) {
+    padding: 14px;
+  }
+  :global(.popup-head) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  :global(.popup-avatar) {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--accent-bg);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  :global(.popup-head-text) {
+    min-width: 0;
+  }
+  :global(.popup-title) {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.2;
+  }
+  :global(.popup-sub) {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 1px;
+  }
+  :global(.popup-meta) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  :global(.popup-badge) {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-bg);
+    border-radius: 999px;
+    padding: 3px 8px;
+    max-width: 100%;
+  }
+  :global(.popup-stars) {
+    font-size: 12px;
+    font-weight: 600;
+    color: #b45309;
+  }
+  :global(.popup-stars small) {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+  :global(.popup-text) {
+    margin: 0 0 10px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  :global(.popup-action) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    margin-top: 10px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: #eff6ff;
+    color: #2563eb;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: center;
+    text-decoration: none;
+    transition: background 0.15s;
+    cursor: pointer;
+    border: 0;
+  }
+  :global(.popup-action:hover) {
+    background: #dbeafe;
   }
 </style>
