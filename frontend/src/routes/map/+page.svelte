@@ -44,6 +44,7 @@
   let markers: Record<string, any> = {};
   let tempMarker: any = null;
   let L: any = null;
+  let isMobile = $state(false);
 
   let reviewDraft = $state({
     placeName: '',
@@ -154,6 +155,14 @@
     if (show) posts.forEach(addPostMarker);
   }
 
+  onMount(() => {
+    const mq = window.matchMedia('(max-width: 768px)');
+    isMobile = mq.matches;
+    const onMq = (e: MediaQueryListEvent) => (isMobile = e.matches);
+    mq.addEventListener('change', onMq);
+    return () => mq.removeEventListener('change', onMq);
+  });
+
   onMount(async () => {
     L = (await import('leaflet')).default;
 
@@ -164,6 +173,8 @@
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap',
     }).addTo(map);
+    L.control.zoom({ position: 'topright' }).addTo(map);
+    L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
     pins.forEach(addMarker);
 
@@ -320,7 +331,35 @@
 </svelte:head>
 
 <div class="mp-app">
+  {#if sidebarOpen && isMobile}
+    <div class="scrim" onclick={() => (sidebarOpen = false)} aria-label="Tutup panel"></div>
+  {/if}
+
   <aside class="sidebar" class:collapsed={!sidebarOpen} class:with-form={showReviewForm}>
+    <div class="sidebar-head">
+      <div class="brand">
+        <div class="brand-mark">🗺️</div>
+        <div class="brand-text">
+          <h2>Journey</h2>
+          <p>Pin &amp; review tempat</p>
+        </div>
+        <button class="icon-btn collapse-btn" onclick={() => (sidebarOpen = false)} aria-label="Tutup panel">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
+        </button>
+      </div>
+
+      {#if !showReviewForm}
+        <div class="toolbar">
+          <label class="switch">
+            <input type="checkbox" checked={showPosts} onchange={(e) => togglePosts(e.currentTarget.checked)} />
+            <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+            <span class="switch-label">Posts with location</span>
+          </label>
+          <button class="ghost-btn" onclick={clearAll}>Clear all</button>
+        </div>
+      {/if}
+    </div>
+
     {#if showReviewForm}
       <div class="review-form-panel">
         <div class="form-header">
@@ -328,8 +367,9 @@
           <button class="close-btn" onclick={closeReviewForm} aria-label="Close">×</button>
         </div>
 
-        <div class="field">
-          <label for="placeName">Nama Tempat <span>*</span></label>
+        <div class="form-scroll">
+          <div class="field">
+            <label for="placeName">Nama Tempat <span>*</span></label>
           <input
             id="placeName"
             type="text"
@@ -397,6 +437,7 @@
             </div>
           {/if}
         </div>
+        </div>
 
         <div class="form-actions">
           <button class="secondary" onclick={closeReviewForm}>Batal</button>
@@ -405,44 +446,47 @@
       </div>
     {:else}
       <div class="sidebar-content">
-        <div class="sidebar-header">
-          <h2>Saved Pins</h2>
-          <label class="map-toggle">
-            <input type="checkbox" checked={showPosts} onchange={(e) => togglePosts(e.currentTarget.checked)} />
-            Posts with location
-          </label>
-          <button class="clear-btn" onclick={clearAll}>Clear All</button>
-        </div>
         <div class="pins-list">
           {#if pins.length === 0}
-            <div class="no-pins">
-              <p>No pins yet. Click on the map to add pins with review!</p>
+            <div class="empty">
+              <div class="empty-icon">+</div>
+              <h3>Belum ada pin</h3>
+              <p>Klik di peta untuk memasang pin &amp; review.</p>
+              <p class="hint">Pin tersimpan otomatis di perangkat ini.</p>
             </div>
           {:else}
             {#each pins as pin}
-                          <div class="pin-item">
-                            <button class="pin-main" onclick={() => focus(pin)}>
-                              <strong>{pin.name}</strong>
-                              {#if pin.note}
-                                <span>{pin.note.length > 50 ? pin.note.slice(0, 50) + '...' : pin.note}</span>
-                              {/if}
-                              <small>{formatDate(pin.createdAt)}</small>
-                              {#if getReviewsForPin(pin.id).length > 0}
-                                <span class="review-count">★ {getReviewsForPin(pin.id).length} review</span>
-                              {/if}
-                            </button>
-                            <button class="pin-review" onclick={() => openReviewForPin(pin)} aria-label="Add Review">★</button>
-                            <button class="pin-del" onclick={() => deletePin(pin.id)} aria-label="Delete">×</button>
-                          </div>
-                        {/each}
+              <div class="pin-item">
+                <button class="pin-main" onclick={() => focus(pin)}>
+                  <strong>{pin.name}</strong>
+                  {#if pin.note}
+                    <span>{pin.note.length > 50 ? pin.note.slice(0, 50) + '...' : pin.note}</span>
+                  {/if}
+                  <small>{formatDate(pin.createdAt)}</small>
+                  {#if getReviewsForPin(pin.id).length > 0}
+                    <span class="review-count">★ {getReviewsForPin(pin.id).length} review</span>
+                  {/if}
+                </button>
+                <button class="pin-review" onclick={() => openReviewForPin(pin)} aria-label="Add Review">★</button>
+                <button class="pin-del" onclick={() => deletePin(pin.id)} aria-label="Delete">×</button>
+              </div>
+            {/each}
           {/if}
+        </div>
+        <div class="sidebar-foot">
+          <span class="count">{pins.length} pin</span>
         </div>
       </div>
     {/if}
   </aside>
 
   <main class="map-container">
-    <button class="toggle-btn" onclick={() => (sidebarOpen = !sidebarOpen)} aria-label="Toggle sidebar">☰</button>
+    {#if !sidebarOpen}
+      <button class="toggle-btn" onclick={() => (sidebarOpen = true)} aria-label="Buka panel">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
+        <span>Journey</span>
+      </button>
+    {/if}
     <div id="map" bind:this={mapEl}></div>
   </main>
 </div>
@@ -456,66 +500,157 @@
     background: var(--bg);
   }
   .sidebar {
-    width: 300px;
-    background: var(--surface);
+    width: 340px;
+    background: rgba(255, 255, 255, 0.92);
     border-right: 1px solid var(--border);
+    box-shadow: 8px 0 32px rgba(15, 23, 42, 0.06);
     backdrop-filter: blur(var(--frost));
     -webkit-backdrop-filter: blur(var(--frost));
     display: flex;
     flex-direction: column;
     overflow: hidden;
     flex-shrink: 0;
-    transition: width 0.3s ease;
+    transition: width 0.25s ease;
   }
   .sidebar.collapsed {
     display: none;
   }
   .sidebar.with-form {
-    width: 420px;
+    width: 460px;
   }
-  .sidebar-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 14px 16px;
+  .sidebar-head {
+    padding: 16px;
     border-bottom: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.65);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
   }
-  .sidebar-header h2 {
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--accent);
-    margin: 0;
-  }
-  .map-toggle {
+  .brand {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 10px;
+  }
+  .brand-mark {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: var(--accent-bg);
+    display: grid;
+    place-items: center;
+    font-size: 18px;
+    flex-shrink: 0;
+  }
+  .brand-text {
+    min-width: 0;
+  }
+  .brand-text h2 {
+    font-size: 16px;
+    margin: 0;
+    color: var(--text);
+    line-height: 1.2;
+  }
+  .brand-text p {
+    margin: 1px 0 0;
     font-size: 12px;
     color: var(--text-muted);
-    white-space: nowrap;
-    cursor: pointer;
   }
-  .map-toggle input {
-    accent-color: var(--accent);
-  }
-  .clear-btn {
+  .icon-btn {
+    margin-left: auto;
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
     border: 1px solid var(--border);
-    background: var(--surface-solid);
+    background: transparent;
+    color: var(--text-muted);
+    border-radius: 8px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .icon-btn:hover {
+    background: var(--accent-bg);
     color: var(--accent);
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .switch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+  }
+  .switch input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+  .track {
+    width: 34px;
+    height: 19px;
+    border-radius: 999px;
+    background: var(--border);
+    position: relative;
+    transition: background 0.15s;
+    flex-shrink: 0;
+  }
+  .thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.15s;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  }
+  .switch input:checked + .track {
+    background: var(--accent);
+  }
+  .switch input:checked + .track .thumb {
+    transform: translateX(15px);
+  }
+  .switch input:focus-visible + .track {
+    box-shadow: 0 0 0 3px var(--accent-glow);
+  }
+  .switch-label {
+    white-space: nowrap;
+  }
+  .ghost-btn {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
     border-radius: 8px;
     padding: 5px 10px;
-    cursor: pointer;
     font-size: 12px;
     font-weight: 500;
-    transition: background 0.15s;
+    cursor: pointer;
+    white-space: nowrap;
   }
-  .clear-btn:hover {
-    background: var(--accent-bg-strong);
+  .ghost-btn:hover {
+    background: var(--accent-bg);
+    color: var(--accent);
+  }
+  .sidebar-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
   }
   .pins-list {
     overflow-y: auto;
     flex: 1;
-    padding: 10px;
+    padding: 12px;
+    min-height: 0;
   }
   .pin-item {
     display: flex;
@@ -526,9 +661,9 @@
   .pin-main {
     flex: 1;
     text-align: left;
-    background: var(--surface-solid);
+    background: rgba(255, 255, 255, 0.8);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 10px 12px;
     cursor: pointer;
     display: flex;
@@ -536,10 +671,11 @@
     gap: 3px;
     font-size: 13px;
     color: var(--text);
-    transition: border-color 0.15s, transform 0.1s;
+    transition: border-color 0.15s, background 0.15s, transform 0.1s;
   }
   .pin-main:hover {
     border-color: var(--border-strong);
+    background: rgba(255, 255, 255, 1);
     transform: translateY(-1px);
   }
   .pin-main strong {
@@ -594,11 +730,51 @@
     background: rgba(220, 53, 69, 0.15);
     color: #dc3545;
   }
-  .no-pins {
+  .empty {
     text-align: center;
-    padding: 20px;
+    padding: 28px 20px;
     color: var(--text-muted);
     font-size: 13px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .empty-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-size: 22px;
+    line-height: 44px;
+    text-align: center;
+    margin-bottom: 4px;
+  }
+  .empty h3 {
+    margin: 0;
+    font-size: 14px;
+    color: var(--text);
+  }
+  .empty p {
+    margin: 0;
+    max-width: 240px;
+  }
+  .empty .hint {
+    font-size: 12px;
+    opacity: 0.8;
+  }
+  .sidebar-foot {
+    flex-shrink: 0;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.7);
+  }
+  .count {
+    font-weight: 600;
+    color: var(--text);
   }
   .map-container {
     flex: 1;
@@ -610,25 +786,55 @@
   }
   .toggle-btn {
     position: absolute;
-    top: 12px;
-    left: 12px;
+    top: 14px;
+    left: 14px;
     z-index: 1000;
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    background: var(--surface);
+    height: 42px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
     border: 1px solid var(--border);
     backdrop-filter: blur(var(--frost));
     -webkit-backdrop-filter: blur(var(--frost));
     cursor: pointer;
-    font-size: 18px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
     display: flex;
     align-items: center;
-    justify-content: center;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    gap: 8px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
   }
   .toggle-btn:hover {
     background: var(--surface-solid);
+  }
+  .scrim {
+    display: none;
+  }
+  @media (max-width: 768px) {
+    .scrim {
+      display: block;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.35);
+      z-index: 40;
+    }
+    .sidebar {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: min(340px, 88vw);
+      z-index: 50;
+      box-shadow: 0 0 40px rgba(15, 23, 42, 0.25);
+    }
+    .sidebar.with-form {
+      width: min(460px, 92vw);
+    }
+    .toggle-btn {
+      top: 12px;
+      left: 12px;
+    }
   }
 
   /* Review Form Panel */
@@ -636,6 +842,12 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+    overflow: hidden;
+    padding: 0;
+  }
+  .form-scroll {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 1rem;
   }
