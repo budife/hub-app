@@ -49,13 +49,6 @@ export function installFetchInterceptor() {
 
     let res = await run();
 
-    if (res.status === 401 && isApi && url.includes('/api/auth/me')) {
-      // Session probe failed: tear down live state, but let the layout/page
-      // decide the redirect (ensureAuth already does this for SSR/client).
-      handleUnauthorized(url, false);
-      return res;
-    }
-
     if (res.status === 401 && isApi && !isAuthPath(url)) {
       refreshing ??= (async () => {
         try {

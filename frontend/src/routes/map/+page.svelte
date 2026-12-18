@@ -292,8 +292,12 @@
     void initMap();
   });
 
+  let mounted = true;
+  onMount(() => { mounted = true; return () => { mounted = false; }; });
+
   async function initMap() {
     const user = await ensureAuth();
+    if (!mounted) return;
     if (!user) {
       goto('/login?redirect=/map');
       return;
@@ -303,6 +307,7 @@
     ownerName = user.username || 'budd';
 
     await loadData();
+    if (!mounted) return;
 
     map = L.map(mapEl, { zoomControl: false }).setView([-6.2, 106.816], 12);
     L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
