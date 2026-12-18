@@ -124,6 +124,7 @@
         localStorage.setItem(PINS_STORE, JSON.stringify(pins));
         localStorage.setItem(REVIEWS_STORE, JSON.stringify(reviews));
       } catch { /* cache only */ }
+      renderMarkers();
       return;
     }
 
@@ -135,6 +136,7 @@
       const rawReviews = localStorage.getItem(REVIEWS_STORE);
       if (rawReviews) reviews = JSON.parse(rawReviews);
     } catch { reviews = []; }
+    renderMarkers();
 
     // One-time migration: no server row yet but local cache has data.
     if ((pins.length > 0 || reviews.length > 0) && !hasServer) {
@@ -331,8 +333,6 @@
     searchQuery;
     filterMode;
     showPosts;
-    pins;
-    posts;
     renderMarkers();
   });
 
@@ -514,6 +514,7 @@
     pins = nextPins;
     reviews = nextReviews;
     removeMarker(id);
+    renderMarkers();
   }
 
   async function clearAll() {
@@ -526,6 +527,7 @@
     pins = [];
     reviews = [];
     Object.keys(markers).forEach(removeMarker);
+    renderMarkers();
   }
 
   function focus(pin: Pin) {
