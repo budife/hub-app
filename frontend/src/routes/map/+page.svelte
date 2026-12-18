@@ -35,7 +35,7 @@
   let pins = $state<Pin[]>([]);
   let reviews = $state<Review[]>([]);
   let posts = $state<PostPin[]>([]);
-  let sidebarOpen = $state(true);
+  let sidebarOpen = $state(false);
   let showPosts = $state(true);
   let showReviewForm = $state(false);
   let editingPin: Pin | null = $state(null);
@@ -158,7 +158,11 @@
   onMount(() => {
     const mq = window.matchMedia('(max-width: 768px)');
     isMobile = mq.matches;
-    const onMq = (e: MediaQueryListEvent) => (isMobile = e.matches);
+    if (!isMobile) sidebarOpen = true;
+    const onMq = (e: MediaQueryListEvent) => {
+      isMobile = e.matches;
+      if (!isMobile) sidebarOpen = true;
+    };
     mq.addEventListener('change', onMq);
     return () => mq.removeEventListener('change', onMq);
   });
@@ -193,6 +197,11 @@
       tempMarker = L.marker([e.latlng.lat, e.latlng.lng]).addTo(map);
       showReviewForm = true;
       sidebarOpen = true;
+    });
+
+    $effect(() => {
+      sidebarOpen;
+      if (map) map.invalidateSize();
     });
   });
 
