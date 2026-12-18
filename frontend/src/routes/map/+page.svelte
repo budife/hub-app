@@ -35,6 +35,9 @@
   let pins = $state<Pin[]>([]);
   let reviews = $state<Review[]>([]);
   let posts = $state<PostPin[]>([]);
+  let postsOffset = 0;
+  let postsLoading = $state(false);
+  let postsHasMore = $state(false);
   let sidebarOpen = $state(false);
   let showPosts = $state(true);
   let showReviewForm = $state(false);
@@ -58,11 +61,27 @@
   const REVIEWS_STORE = 'mapReviews';
 
   function persistPins() {
-    localStorage.setItem(PINS_STORE, JSON.stringify(pins));
+    try {
+      localStorage.setItem(PINS_STORE, JSON.stringify(pins));
+    } catch (err) {
+      if (isQuotaError(err)) {
+        alert('Penyimpanan penuh. Hapus beberapa pin/foto dulu, lalu coba lagi.');
+      }
+    }
   }
 
   function persistReviews() {
-    localStorage.setItem(REVIEWS_STORE, JSON.stringify(reviews));
+    try {
+      localStorage.setItem(REVIEWS_STORE, JSON.stringify(reviews));
+    } catch (err) {
+      if (isQuotaError(err)) {
+        alert('Penyimpanan penuh. Hapus beberapa pin/foto dulu, lalu coba lagi.');
+      }
+    }
+  }
+
+  function isQuotaError(err: unknown): boolean {
+    return err instanceof DOMException && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED');
   }
 
   function loadData() {
@@ -139,19 +158,27 @@
     postMarkers = {};
   }
 
-  async function loadPosts() {
+  async function loadPosts(append = false) {
+    if (postsLoading) return;
+    postsLoading = true;
     try {
-      const res = await fetch('/api/feed?limit=200', { credentials: 'include' });
+      const res = await fetch(`/api/feed?limit=100&offset=${postsOffset}`, { credentials: 'include' });
       if (!res.ok) return;
       const json: any = await res.json();
       const list = json.posts ?? json.data ?? [];
-      posts = (Array.isArray(list) ? list : []).filter(
+      const loaded = (Array.isArray(list) ? list : []).filter(
         (p: any) => p.placeLat != null && p.placeLng != null
       );
+      posts = append ? [...posts, ...loaded] : loaded;
+      const returned = Array.isArray(list) ? list.length : 0;
+      postsOffset += returned;
+      postsHasMore = returned > 0 && postsOffset < (json.pagination?.count ?? Infinity);
       clearPostMarkers();
       if (showPosts) posts.forEach(addPostMarker);
     } catch (e) {
       console.error('failed to load feed posts for map', e);
+    } finally {
+      postsLoading = false;
     }
   }
 
@@ -251,12 +278,32 @@
     }
   }
 
-  async function fileToBase64(file: File): Promise<string> {
+  async function compressImage(file: File, maxW = 1280, quality = 0.7): Promise<Blob> {
     return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const ratio = Math.min(maxW / img.width, maxW / img.height, 1);
+        const w = Math.round(img.width * ratio);
+        const h = Math.round(img.height * ratio);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return reject(new Error('Canvas not supported'));
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error('Compress failed'))),
+          file.type || 'image/jpeg',
+          quality
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('Image load failed'));
+      };
+      img.src = url;
     });
   }
 
@@ -266,7 +313,16 @@
       return;
     }
 
-    const photoB64 = await Promise.all(reviewDraft.photos.map(fileToBase64));
+    const photoB64 = await Promise.all(
+      reviewDraft.photos.map(async (file) => {
+        const blob = await compressImage(file);
+        const buf = await blob.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        return 'data:' + (blob.type || 'image/jpeg') + ';base64,' + btoa(binary);
+      })
+    );
 
     if (editingPin) {
       const review: Review = {
@@ -340,6 +396,35 @@
   function formatDate(d: string) {
     return new Date(d).toLocaleDateString('id-ID');
   }
+
+  function useMyLocation() {
+    if (!navigator.geolocation) {
+      alert('Browser tidak mendukung geolocation');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        if (tempMarker) tempMarker.remove();
+        tempMarker = L.marker([latitude, longitude]).addTo(map);
+        map.setView([latitude, longitude], 16);
+        editingPin = null;
+        reviewDraft = {
+          placeName: '',
+          rating: 5,
+          reviewText: '',
+          visitDate: new Date().toISOString().split('T')[0],
+          photos: [],
+        };
+        showReviewForm = true;
+        sidebarOpen = true;
+      },
+      (err) => {
+        alert('Gagal dapatkan lokasi: ' + err.message);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
 </script>
 
 <svelte:head>
@@ -372,6 +457,7 @@
             <span class="switch-label">Posts with location</span>
           </label>
           <button class="ghost-btn" onclick={clearAll}>Hapus pin lokal</button>
+          <button class="ghost-btn gps-btn" onclick={useMyLocation} title="Pakai lokasi saya">📍</button>
         </div>
       {/if}
     </div>
@@ -492,6 +578,11 @@
         </div>
         <div class="sidebar-foot">
           <span class="count">{pins.length} pin</span>
+          {#if postsHasMore && postsLoading === false}
+            <button class="ghost-btn load-more" onclick={() => loadPosts(true)}>Muat postingan lebih lanjut</button>
+          {:else if postsLoading}
+            <button class="ghost-btn load-more" disabled>Memuat…</button>
+          {/if}
         </div>
       </div>
     {/if}
@@ -656,6 +747,18 @@
   .ghost-btn:hover {
     background: var(--accent-bg);
     color: var(--accent);
+  }
+  .ghost-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .gps-btn {
+    font-size: 16px;
+    padding: 5px 8px;
+  }
+  .load-more {
+    width: 100%;
+    margin-top: 8px;
   }
   .sidebar-content {
     display: flex;
