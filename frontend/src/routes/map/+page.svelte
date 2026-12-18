@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { getUser } from '../../lib/auth';
+  import { goto } from '$app/navigation';
+  import { ensureAuth } from '../../lib/auth';
+  import { api } from '../../lib/api';
 
   type Pin = {
     id: string;
@@ -44,6 +46,7 @@
   let pins = $state<Pin[]>([]);
   let reviews = $state<Review[]>([]);
   let posts = $state<PostPin[]>([]);
+  let loadedData = $state(false);
   let postsOffset = 0;
   let postsLoading = $state(false);
   let postsHasMore = $state(false);
@@ -80,16 +83,11 @@
 
   async function syncToServer(nextPins: Pin[], nextReviews: Review[]): Promise<boolean> {
     try {
-      const res = await fetch(MAP_STATE_URL, {
+      await api(MAP_STATE_URL, {
         method: 'PUT',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pins: nextPins, reviews: nextReviews }),
       });
-      if (!res.ok) {
-        const err: any = await res.json().catch(() => null);
-        throw new Error(err?.error?.message || 'Save failed');
-      }
     } catch (err) {
       console.error('[map] sync to server failed', err);
       return false;
@@ -109,13 +107,15 @@
   async function loadData() {
     let server: any = null;
     let hasServer = false;
+
     try {
-      const res = await fetch(MAP_STATE_URL, { credentials: 'include' });
-      if (res.ok) {
-        server = await res.json();
-        hasServer = server && server.updatedAt != null;
-      }
-    } catch { /* fall back to local cache */ }
+      server = await api(MAP_STATE_URL);
+      hasServer = server && server.updatedAt != null;
+    } catch (err) {
+      // 401 already redirected by the global interceptor; other errors fall
+      // back to the local cache instead of leaving the map empty.
+      console.error('[map] load server state failed', err);
+    }
 
     if (hasServer) {
       pins = server.pins ?? [];
@@ -124,18 +124,18 @@
         localStorage.setItem(PINS_STORE, JSON.stringify(pins));
         localStorage.setItem(REVIEWS_STORE, JSON.stringify(reviews));
       } catch { /* cache only */ }
-      renderMarkers();
-      return;
+    } else {
+      try {
+        const rawPins = localStorage.getItem(PINS_STORE);
+        if (rawPins) pins = JSON.parse(rawPins);
+      } catch { pins = []; }
+      try {
+        const rawReviews = localStorage.getItem(REVIEWS_STORE);
+        if (rawReviews) reviews = JSON.parse(rawReviews);
+      } catch { reviews = []; }
     }
 
-    try {
-      const rawPins = localStorage.getItem(PINS_STORE);
-      if (rawPins) pins = JSON.parse(rawPins);
-    } catch { pins = []; }
-    try {
-      const rawReviews = localStorage.getItem(REVIEWS_STORE);
-      if (rawReviews) reviews = JSON.parse(rawReviews);
-    } catch { reviews = []; }
+    loadedData = true;
     renderMarkers();
 
     // One-time migration: no server row yet but local cache has data.
@@ -254,9 +254,7 @@
     if (postsLoading) return;
     postsLoading = true;
     try {
-      const res = await fetch(`/api/feed?limit=100&offset=${postsOffset}`, { credentials: 'include' });
-      if (!res.ok) return;
-      const json: any = await res.json();
+      const json: any = await api(`/api/feed?limit=100&offset=${postsOffset}`);
       const list = json.posts ?? json.data ?? [];
       const loaded = (Array.isArray(list) ? list : []).filter(
         (p: any) => p.placeLat != null && p.placeLng != null
@@ -290,12 +288,19 @@
     return () => mq.removeEventListener('change', onMq);
   });
 
-  onMount(async () => {
-    L = (await import('leaflet')).default;
+  onMount(() => {
+    void initMap();
+  });
 
-    getUser().then((u: any) => {
-      if (u?.username) ownerName = u.username;
-    });
+  async function initMap() {
+    const user = await ensureAuth();
+    if (!user) {
+      goto('/login?redirect=/map');
+      return;
+    }
+
+    L = (await import('leaflet')).default;
+    ownerName = user.username || 'budd';
 
     await loadData();
 
@@ -327,18 +332,23 @@
       showReviewForm = true;
       sidebarOpen = true;
     });
-  });
+  }
 
   $effect(() => {
     searchQuery;
     filterMode;
     showPosts;
+    pins;
+    reviews;
+    posts;
+    if (!map || !loadedData) return;
     renderMarkers();
   });
 
   $effect(() => {
     sidebarOpen;
-    const timer = setTimeout(() => map?.invalidateSize(), 300);
+    if (!map) return;
+    const timer = setTimeout(() => map.invalidateSize(), 300);
     return () => clearTimeout(timer);
   });
 
@@ -586,7 +596,7 @@
   }
 
   function renderMarkers() {
-    if (!map) return;
+    if (!map || !loadedData) return;
     Object.values(markers).forEach((m) => m.remove());
     markers = {};
     Object.values(postMarkers).forEach((m) => m.remove());

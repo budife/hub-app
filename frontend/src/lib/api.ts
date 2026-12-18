@@ -1,52 +1,21 @@
-// SvelteKit API client (cookie-based auth, credentials: include)
+// SvelteKit API client (cookie-based auth, credentials: include).
+// 401 handling lives in the global fetch interceptor (hooks.client.ts) so
+// every endpoint -- including raw fetch() calls in components -- gets the
+// same refresh/redirect policy instead of looping on unauthorized requests.
 const BASE = '';
 
-let refreshing: Promise<boolean> | null = null;
-
-function refreshSession(): Promise<boolean> {
-  if (!refreshing) {
-    refreshing = fetch('/api/auth/refresh', { method: 'POST', credentials: 'include' })
-      .then((r) => r.ok)
-      .catch(() => false)
-      .finally(() => {
-        refreshing = null;
-      });
-  }
-  return refreshing;
+function authHeaders(options: RequestInit = {}): Record<string, string> {
+  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (isForm) return { ...((options.headers as Record<string, string>) || {}) };
+  return { 'Content-Type': 'application/json', ...((options.headers as Record<string, string>) || {}) };
 }
 
-async function request(path: string, options: RequestInit = {}): Promise<any> {
-  // FormData bodies must keep the browser-generated multipart boundary,
-  // so never force a Content-Type header for them.
-  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
-  const baseHeaders: Record<string, string> = isForm
-    ? { ...((options.headers as Record<string, string>) || {}) }
-    : { 'Content-Type': 'application/json', ...((options.headers as Record<string, string>) || {}) };
-
+export async function api(path: string, options: RequestInit = {}) {
   const res = await fetch(`${BASE}${path}`, {
     ...options,
     credentials: 'include',
-    headers: baseHeaders,
+    headers: authHeaders(options),
   });
-
-  // Access token can expire while the page is open (or after a long-lived tab):
-  // silently refresh once and retry, otherwise fall back to the real error.
-  if (res.status === 401 && !(options as any).__retried) {
-    const refreshed = await refreshSession();
-    if (refreshed) {
-      const retry = await fetch(`${BASE}${path}`, {
-        ...options,
-        credentials: 'include',
-        headers: baseHeaders,
-      } as RequestInit);
-      if (retry.ok) return retry.json();
-      if (retry.status !== 401) {
-        const err = await retry.json().catch(() => ({}));
-        throw new Error(err?.error?.message || `Request failed: ${retry.status}`);
-      }
-    }
-  }
-
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     const e = new Error(err?.error?.message || `Request failed: ${res.status}`) as Error & { status?: number };
@@ -54,10 +23,6 @@ async function request(path: string, options: RequestInit = {}): Promise<any> {
     throw e;
   }
   return res.json();
-}
-
-export async function api(path: string, options: RequestInit = {}) {
-  return request(path, options);
 }
 
 export const auth = {
@@ -114,8 +79,7 @@ export const feed = {
     api(`/api/feed/${postId}/reactions/${encodeURIComponent(emoji)}`, { method: 'DELETE' }),
   reply: (postId: string, content: string) =>
     api(`/api/feed/${postId}/replies`, { method: 'POST', body: JSON.stringify({ content }) }),
-  getReplies: (postId: string) =>
-    api(`/api/feed/${postId}/replies`),
+  getReplies: (postId: string) => api(`/api/feed/${postId}/replies`),
   deleteReply: (postId: string, replyId: string) =>
     api(`/api/feed/${postId}/replies/${replyId}`, { method: 'DELETE' }),
   searchPlaces: (q: string, limit = 5) =>
@@ -130,10 +94,10 @@ export const admin = {
   resetUserPassword: (userId: string) =>
     api(`/api/admin/users/${userId}/reset-password`, { method: 'POST', body: JSON.stringify({ userId }) }),
   users: () => api('/api/admin/users'),
-  banUser: (id: string) => api(`/api/admin/users/${id}/ban`, { method: 'PATCH', body: JSON.stringify({}) }),
-  unbanUser: (id: string) => api(`/api/admin/users/${id}/unban`, { method: 'PATCH', body: JSON.stringify({}) }),
-  kickUser: (id: string) => api(`/api/admin/users/${id}/kick`, { method: 'POST', body: JSON.stringify({}) }),
-  deleteUser: (id: string) => api(`/api/admin/users/${id}`, { method: 'DELETE' }),
+  banUser: (userId: string) => api(`/api/admin/users/${userId}/ban`, { method: 'PATCH', body: JSON.stringify({}) }),
+  unbanUser: (userId: string) => api(`/api/admin/users/${userId}/unban`, { method: 'PATCH', body: JSON.stringify({}) }),
+  kickUser: (userId: string) => api(`/api/admin/users/${userId}/kick`, { method: 'POST', body: JSON.stringify({}) }),
+  deleteUser: (userId: string) => api(`/api/admin/users/${userId}`, { method: 'DELETE' }),
 };
 
 export const oauth = {

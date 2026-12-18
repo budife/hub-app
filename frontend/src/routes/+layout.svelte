@@ -4,7 +4,8 @@
   import { getCurrentSeason, applySeason } from '#lib/theme';
   import type { LayoutProps } from './$types';
   import { page } from '$app/state';
-  import { getUser, userStore, resetUser } from '../lib/auth';
+  import { getUser, userStore, resetUser, ensureAuth, setUser } from '../lib/auth';
+  import { api } from '../lib/api';
   import {
     notifState,
     toastState,
@@ -27,7 +28,7 @@ import { goto } from '$app/navigation';
   let loginOpen = $state(false);
   let notifOpen = $state(false);
   let notifExpanded = $state(false);
-  let rtReady = $state(false);
+  let rtStarted = false;
 
   let linksEl = $state<HTMLDivElement | null>(null);
   let pill = $state({ left: 0, width: 0, ready: false });
@@ -59,8 +60,10 @@ import { goto } from '$app/navigation';
     // Server load already resolved the session (including silent refresh);
     // only hit the API on the client when SSR had no user yet.
     if (data.user) {
-      // Seed the store so the immediate subscription value is not null.
+      // Seed the store so the immediate subscription value is not null and
+      // ensureAuth() does not duplicate the /api/auth/me request.
       userStore.set(data.user);
+      setUser(data.user);
     } else {
       getUser().then((u) => {
         user = u;
@@ -74,19 +77,25 @@ import { goto } from '$app/navigation';
 
   // Live: realtime feed + notifications, only while signed in.
   $effect(() => {
-    if (user) {
-      if (!rtReady) {
-        rtReady = true;
-        startRealtime();
-        subscribeNotifications();
-        loadNotifications();
+    if (!user) {
+      if (rtStarted) {
+        stopRealtime();
+        unsubscribeNotifications();
+        notifOpen = false;
+        rtStarted = false;
       }
-    } else if (rtReady) {
-      rtReady = false;
-      stopRealtime();
-      unsubscribeNotifications();
-      notifOpen = false;
+      return;
     }
+    if (rtStarted) return;
+    rtStarted = true;
+    // Gate the socket and notification list behind a valid session. The
+    // global interceptor handles a late 401 by clearing auth + redirecting.
+    void ensureAuth().then((u) => {
+      if (!u || !user) return;
+      startRealtime();
+      subscribeNotifications();
+      loadNotifications();
+    });
   });
 
   // Auto-dismiss toast.
@@ -157,13 +166,11 @@ import { goto } from '$app/navigation';
 async function respondRelationship(n: any, action: 'accept' | 'reject') {
   try {
     const actor = n.actor?.username || '';
-    const res = await fetch(`/api/users/${actor}/relationship/${action}`, {
+    await api(`/api/users/${actor}/relationship/${action}`, {
       method: 'POST',
-      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: actor }),
     });
-    if (!res.ok) return;
     await loadNotifications();
     await markAllRead();
   } catch { /* ignore */ }

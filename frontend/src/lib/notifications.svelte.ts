@@ -1,4 +1,5 @@
 import { onRealtime } from './realtime';
+import { api } from './api';
 
 export type NotificationItem = {
   id: string;
@@ -27,9 +28,7 @@ let cleanup: (() => void) | null = null;
 
 export async function loadNotifications(limit = 30) {
   try {
-    const res = await fetch(`/api/notifications?limit=${limit}`, { credentials: 'include' });
-    if (!res.ok) return;
-    const data = await res.json();
+    const data = await api(`/api/notifications?limit=${limit}`);
     notifState.items = (data.items ?? []) as NotificationItem[];
     notifState.unread = data.unread ?? 0;
     notifState.loaded = true;
@@ -64,9 +63,7 @@ export function unsubscribeNotifications() {
 export async function markAllRead() {
   try {
     await fetch('/api/notifications/read', { method: 'POST', credentials: 'include' });
-  } catch {
-    /* ignore */
-  }
+  } catch { /* ignore */ }
   notifState.unread = 0;
   notifState.items = notifState.items.map((n) => ({ ...n, read: true }));
 }

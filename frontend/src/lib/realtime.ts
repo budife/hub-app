@@ -1,9 +1,12 @@
-// Live events from the API (SSE). Reconnects automatically with backoff.
+// Live events from the API (SSE). Reconnects only while the session is valid.
+import { ensureAuth, handleUnauthorized } from './auth';
+
 type Handler = (data: any) => void;
 
 const handlers = new Map<string, Set<Handler>>();
 let es: EventSource | null = null;
 let attempt = 0;
+const MAX_ATTEMPTS = 5;
 
 export function onRealtime(event: string, handler: Handler): () => void {
   let set = handlers.get(event);
@@ -27,19 +30,39 @@ function emit(event: string, data: any) {
   });
 }
 
-export function startRealtime() {
+export async function startRealtime() {
   if (es || typeof EventSource === 'undefined') return;
+
+  // Never open the socket before the session is known to be valid.
+  const user = await ensureAuth();
+  if (!user) {
+    stopRealtime();
+    return;
+  }
+
   es = new EventSource('/api/realtime');
   es.addEventListener('ready', () => {
     attempt = 0;
   });
   es.addEventListener('notification', (e) => emit('notification', JSON.parse((e as MessageEvent).data)));
   es.addEventListener('feed', (e) => emit('feed', JSON.parse((e as MessageEvent).data)));
-  es.onerror = () => {
+
+  es.onerror = async () => {
+    es?.close();
     es = null;
-    if (attempt < 10) {
+
+    // Distinguish a dead session from a transient network failure before
+    // deciding whether to retry. A 401 must stop reconnecting immediately.
+    const user = await ensureAuth();
+    if (!user) {
+      stopRealtime();
+      handleUnauthorized();
+      return;
+    }
+
+    if (attempt < MAX_ATTEMPTS) {
       attempt += 1;
-      setTimeout(startRealtime, Math.min(30_000, 1000 * attempt));
+      setTimeout(startRealtime, Math.min(30_000, 1000 * 2 ** attempt));
     }
   };
 }
