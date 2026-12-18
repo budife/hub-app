@@ -41,7 +41,6 @@ export async function searchPlaces(query: string, limit = 5): Promise<GeoPlace[]
   const url = new URL('https://photon.komoot.io/api/');
   url.searchParams.set('q', normalized);
   url.searchParams.set('limit', String(limit));
-  url.searchParams.set('layer', 'address,place');
 
   try {
     const res = await fetch(url, {

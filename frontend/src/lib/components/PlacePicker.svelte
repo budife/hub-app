@@ -37,7 +37,7 @@
     try {
       const res = await feed.searchPlaces(term, 5);
       if (id !== session) return;
-      results = res.data?.places ?? res.data ?? [];
+      results = res?.places ?? res ?? [];
       open = results.length > 0;
     } catch {
       if (id === session) {
