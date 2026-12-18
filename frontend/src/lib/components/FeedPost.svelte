@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import ReactionPicker from './ReactionPicker.svelte';
+  import PlacePicker from './PlacePicker.svelte';
 
   interface Post {
     id: string;
@@ -12,6 +13,8 @@
     placeId?: string;
     placeName?: string;
     placeMention?: string;
+    placeLat?: number | null;
+    placeLng?: number | null;
     trackToCalendar?: boolean;
     createdAt: string;
     updatedAt?: string;
@@ -87,6 +90,8 @@
   let editMode = $state(false);
   let editContent = $state('');
   let editPlaceMention = $state('');
+  let editPlaceLat = $state<number | null>(null);
+  let editPlaceLng = $state<number | null>(null);
   let editTrackToCalendar = $state(true);
   let editBusy = $state(false);
   let editError = $state('');
@@ -183,6 +188,8 @@
     menuOpen = false;
     editContent = post.content;
     editPlaceMention = post.placeMention || '';
+    editPlaceLat = post.placeLat ?? null;
+    editPlaceLng = post.placeLng ?? null;
     editTrackToCalendar = post.trackToCalendar !== false;
     editError = '';
     editMode = true;
@@ -212,6 +219,8 @@
         body: JSON.stringify({
           content: trimmed,
           placeMention: editPlaceMention.trim() ? editPlaceMention.trim() : null,
+          placeLat: editPlaceLat,
+          placeLng: editPlaceLng,
           trackToCalendar: editTrackToCalendar,
         }),
       });
@@ -1294,12 +1303,11 @@
       ></textarea>
       <div class="edit-charcount">{editContent.length}/500</div>
       <div class="edit-controls">
-        <input
-          type="text"
-          class="edit-place"
-          placeholder="@Place (opsional)"
+        <PlacePicker
           bind:value={editPlaceMention}
-          maxlength={100}
+          bind:lat={editPlaceLat}
+          bind:lng={editPlaceLng}
+          placeholder="@Place (opsional)"
         />
         <label class="edit-track">
           <input type="checkbox" bind:checked={editTrackToCalendar} />
@@ -3140,21 +3148,6 @@
     gap: 10px;
     align-items: center;
     flex-wrap: wrap;
-  }
-
-  .edit-place {
-    flex: 1;
-    min-width: 140px;
-    border: 1px solid var(--border, #e2e8f0);
-    border-radius: 8px;
-    padding: 7px 12px;
-    font-size: 13px;
-    color: #111827;
-    outline: none;
-  }
-
-  .edit-place:focus {
-    border-color: var(--accent, #2563eb);
   }
 
   .edit-track {

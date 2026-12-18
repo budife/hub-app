@@ -11,6 +11,8 @@ export async function create(
     photos: any[];
     placeId?: string | null;
     placeMention?: string | null;
+    placeLat?: number | null;
+    placeLng?: number | null;
     trackToCalendar: boolean;
   }
 ) {
@@ -22,6 +24,8 @@ export async function create(
       photos: data.photos,
       placeId: data.placeId || null,
       placeMention: data.placeMention || null,
+      placeLat: data.placeLat ?? null,
+      placeLng: data.placeLng ?? null,
       trackToCalendar: data.trackToCalendar,
     })
     .returning({ id: feedPosts.id });
@@ -42,6 +46,8 @@ export async function findById(id: string) {
       photos: feedPosts.photos,
       placeId: feedPosts.placeId,
       placeMention: feedPosts.placeMention,
+      placeLat: feedPosts.placeLat,
+      placeLng: feedPosts.placeLng,
       trackToCalendar: feedPosts.trackToCalendar,
       deletedAt: feedPosts.deletedAt,
       deletedBy: feedPosts.deletedBy,
@@ -67,6 +73,8 @@ export async function findAllForFeed(limit: number = 20, offset: number = 0) {
       photos: feedPosts.photos,
       placeId: feedPosts.placeId,
       placeMention: feedPosts.placeMention,
+      placeLat: feedPosts.placeLat,
+      placeLng: feedPosts.placeLng,
       trackToCalendar: feedPosts.trackToCalendar,
       deletedAt: feedPosts.deletedAt,
       deletedBy: feedPosts.deletedBy,
@@ -100,6 +108,8 @@ export async function findByUser(userId: string, limit: number = 20, offset: num
       photos: feedPosts.photos,
       placeId: feedPosts.placeId,
       placeMention: feedPosts.placeMention,
+      placeLat: feedPosts.placeLat,
+      placeLng: feedPosts.placeLng,
       trackToCalendar: feedPosts.trackToCalendar,
       deletedAt: feedPosts.deletedAt,
       deletedBy: feedPosts.deletedBy,
@@ -130,6 +140,8 @@ export async function update(
     photos: any[];
     placeId: string | null;
     placeMention: string | null;
+    placeLat: number | null;
+    placeLng: number | null;
     trackToCalendar: boolean;
   }>
 ) {

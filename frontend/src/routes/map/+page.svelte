@@ -21,9 +21,22 @@
     createdAt: string;
   };
 
+  type PostPin = {
+    id: string;
+    userName: string;
+    content: string;
+    createdAt: string;
+    placeMention?: string | null;
+    placeLat: number;
+    placeLng: number;
+    photos?: string[];
+  };
+
   let pins = $state<Pin[]>([]);
   let reviews = $state<Review[]>([]);
+  let posts = $state<PostPin[]>([]);
   let sidebarOpen = $state(true);
+  let showPosts = $state(true);
   let showReviewForm = $state(false);
   let editingPin: Pin | null = $state(null);
   let mapEl: HTMLDivElement;
@@ -85,6 +98,62 @@
     }
   }
 
+  function esc(s: string) {
+    return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  let postMarkers: Record<string, any> = {};
+
+  function addPostMarker(post: PostPin) {
+    if (!L) return;
+    const icon = L.divIcon({
+      className: '',
+      html: '<span style="width:16px;height:16px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 2px rgba(37,99,235,.35);display:block"></span>',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8],
+    });
+    const m = L.marker([post.placeLat, post.placeLng], { icon }).addTo(map);
+    const content = `
+      <div style="max-width:220px">
+        <b>${esc(post.userName)}</b><br>
+        <small>${new Date(post.createdAt).toLocaleDateString('id-ID')}</small><br>
+        ${post.placeMention ? `<span style="color:#2563eb">${esc(post.placeMention)}</span><br>` : ''}
+        ${esc(post.content.slice(0, 220))}${post.content.length > 220 ? '…' : ''}<br>
+        ${post.photos?.[0] ? `<img src="${post.photos[0]}" alt="" style="max-width:200px;border-radius:6px"><br>` : ''}
+        <a href="/post/${post.id}">Buka post</a>
+      </div>
+    `;
+    m.bindPopup(content);
+    postMarkers[post.id] = m;
+  }
+
+  function clearPostMarkers() {
+    Object.values(postMarkers).forEach((m) => m.remove());
+    postMarkers = {};
+  }
+
+  async function loadPosts() {
+    try {
+      const res = await fetch('/api/feed?limit=200', { credentials: 'include' });
+      if (!res.ok) return;
+      const json: any = await res.json();
+      const list = json.posts ?? json.data ?? [];
+      posts = (Array.isArray(list) ? list : []).filter(
+        (p: any) => p.placeLat != null && p.placeLng != null
+      );
+      clearPostMarkers();
+      if (showPosts) posts.forEach(addPostMarker);
+    } catch (e) {
+      console.error('failed to load feed posts for map', e);
+    }
+  }
+
+  function togglePosts(show: boolean) {
+    showPosts = show;
+    clearPostMarkers();
+    if (show) posts.forEach(addPostMarker);
+  }
+
   onMount(async () => {
     L = (await import('leaflet')).default;
 
@@ -97,6 +166,8 @@
     }).addTo(map);
 
     pins.forEach(addMarker);
+
+    loadPosts();
 
     map.on('click', (e: any) => {
       editingPin = null;
@@ -336,6 +407,10 @@
       <div class="sidebar-content">
         <div class="sidebar-header">
           <h2>Saved Pins</h2>
+          <label class="map-toggle">
+            <input type="checkbox" checked={showPosts} onchange={(e) => togglePosts(e.currentTarget.checked)} />
+            Posts with location
+          </label>
           <button class="clear-btn" onclick={clearAll}>Clear All</button>
         </div>
         <div class="pins-list">
@@ -410,6 +485,18 @@
     font-weight: 700;
     color: var(--accent);
     margin: 0;
+  }
+  .map-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .map-toggle input {
+    accent-color: var(--accent);
   }
   .clear-btn {
     border: 1px solid var(--border);

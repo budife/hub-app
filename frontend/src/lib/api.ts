@@ -118,6 +118,8 @@ export const feed = {
     api(`/api/feed/${postId}/replies`),
   deleteReply: (postId: string, replyId: string) =>
     api(`/api/feed/${postId}/replies/${replyId}`, { method: 'DELETE' }),
+  searchPlaces: (q: string, limit = 5) =>
+    api(`/api/geo/search?q=${encodeURIComponent(q)}&limit=${limit}`),
 };
 
 export const admin = {

@@ -64,6 +64,48 @@ export function validatePhotos(photos: any[]) {
   // No hard cap on photo count: users may attach as many as they like.
 }
 
+const MIN_LAT = -90;
+const MAX_LAT = 90;
+const MIN_LNG = -180;
+const MAX_LNG = 180;
+
+/**
+ * Validate optional place coordinates. Both or neither must be provided.
+ * Invalid ranges produce a 400 rather than silently nulling them so we
+ * never silently drop user intent.
+ */
+export function validatePlaceCoords(
+  placeLat: unknown,
+  placeLng: unknown
+): { placeLat: number | null; placeLng: number | null } {
+  if (placeLat === undefined || placeLat === null) {
+    if (placeLng !== undefined && placeLng !== null) {
+      const err = new Error('Place coordinates must be provided together');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+    return { placeLat: null, placeLng: null };
+  }
+  if (placeLng === undefined || placeLng === null) {
+    const err = new Error('Place coordinates must be provided together');
+    (err as any).statusCode = 400;
+    throw err;
+  }
+  const lat = Number(placeLat);
+  const lng = Number(placeLng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    const err = new Error('Place coordinates must be valid numbers');
+    (err as any).statusCode = 400;
+    throw err;
+  }
+  if (lat < MIN_LAT || lat > MAX_LAT || lng < MIN_LNG || lng > MAX_LNG) {
+    const err = new Error('Place coordinates out of range');
+    (err as any).statusCode = 400;
+    throw err;
+  }
+  return { placeLat: lat, placeLng: lng };
+}
+
 export async function createPost(
   userId: string,
   data: {
@@ -71,17 +113,22 @@ export async function createPost(
     photos?: any[];
     placeId?: string | null;
     placeMention?: string | null;
+    placeLat?: number | null;
+    placeLng?: number | null;
     trackToCalendar?: boolean;
   }
 ) {
   validateContent(data.content);
   if (data.photos) validatePhotos(data.photos);
+  const { placeLat, placeLng } = validatePlaceCoords(data.placeLat, data.placeLng);
 
   const post = await feedPostsRepo.create(userId, {
     content: data.content,
     photos: data.photos || [],
     placeId: data.placeId || null,
     placeMention: data.placeMention || null,
+    placeLat,
+    placeLng,
     trackToCalendar: data.trackToCalendar !== false,
   });
 
@@ -247,11 +294,18 @@ export async function updatePost(
     photos: any[];
     placeId: string | null;
     placeMention: string | null;
+    placeLat: number | null;
+    placeLng: number | null;
     trackToCalendar: boolean;
   }>
 ) {
   if (data.content) validateContent(data.content);
   if (data.photos) validatePhotos(data.photos);
+  if (data.placeLat !== undefined || data.placeLng !== undefined) {
+    const { placeLat, placeLng } = validatePlaceCoords(data.placeLat, data.placeLng);
+    data.placeLat = placeLat;
+    data.placeLng = placeLng;
+  }
 
   // Strict owner-only edit: admins can delete any post but never edit one.
   const existing = await feedPostsRepo.findById(postId);
@@ -272,12 +326,16 @@ export async function updatePost(
     photos: any[];
     placeId: string | null;
     placeMention: string | null;
+    placeLat: number | null;
+    placeLng: number | null;
     trackToCalendar: boolean;
   }> = {};
   if (data.content !== undefined) payload.content = data.content;
   if (data.photos !== undefined) payload.photos = data.photos;
   if (data.placeId !== undefined) payload.placeId = data.placeId;
   if (data.placeMention !== undefined) payload.placeMention = data.placeMention;
+  if (data.placeLat !== undefined) payload.placeLat = data.placeLat;
+  if (data.placeLng !== undefined) payload.placeLng = data.placeLng;
   if (data.trackToCalendar !== undefined) payload.trackToCalendar = data.trackToCalendar;
 
   const post = await feedPostsRepo.update(postId, userId, payload);

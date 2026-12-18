@@ -45,7 +45,7 @@ async function createPost(c: Context) {
   }
 
   const body = await c.req.json();
-  const { content, photos, placeId, placeMention, trackToCalendar, wallUserId, targetUserId } = body;
+  const { content, photos, placeId, placeMention, placeLat, placeLng, trackToCalendar, wallUserId, targetUserId } = body;
 
   // Wall guard: users may only create posts in their own space.
   if (targetUserId && targetUserId !== userId) {
@@ -61,6 +61,8 @@ async function createPost(c: Context) {
       photos: photos || [],
       placeId: placeId || null,
       placeMention: placeMention || null,
+      placeLat,
+      placeLng,
       trackToCalendar: trackToCalendar !== false,
     });
 
@@ -82,7 +84,7 @@ async function updatePost(c: Context) {
 
   const id = c.req.param('id');
   const body = await c.req.json();
-  const { content, photos, placeId, placeMention, trackToCalendar } = body;
+  const { content, photos, placeId, placeMention, placeLat, placeLng, trackToCalendar } = body;
 
   try {
     const post = await feedPostsService.updatePost(userId, id, {
@@ -90,6 +92,8 @@ async function updatePost(c: Context) {
       photos,
       placeId,
       placeMention,
+      placeLat,
+      placeLng,
       trackToCalendar,
     });
     return c.json({ data: post });

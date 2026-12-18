@@ -1,5 +1,6 @@
 <script lang="ts">
   import { feed } from '#lib/api';
+  import PlacePicker from './PlacePicker.svelte';
 
   interface Props {
     onCreated?: (post: any) => void;
@@ -10,6 +11,8 @@
   let content = $state('');
   let trackToCalendar = $state(true);
   let placeMention = $state('');
+  let placeLat = $state<number | null>(null);
+  let placeLng = $state<number | null>(null);
   let photos: string[] = $state([]);
   let submitting = $state(false);
   let error = $state('');
@@ -95,12 +98,16 @@
         content: trimmed,
         photos,
         placeMention: placeMention.trim() ? placeMention.trim() : null,
+        placeLat,
+        placeLng,
         trackToCalendar,
       });
       onCreated?.(result.data);
       content = '';
       photos = [];
       placeMention = '';
+      placeLat = null;
+      placeLng = null;
       trackToCalendar = true;
     } catch (e: any) {
       error = e.message || 'Failed to create post';
@@ -140,12 +147,11 @@
       {#if photos.length > 0}<span class="count">+{photos.length}</span>{/if}
     </label>
 
-    <input
-      type="text"
-      class="place-input"
-      placeholder="@Place (optional)"
+    <PlacePicker
       bind:value={placeMention}
-      maxlength={100}
+      bind:lat={placeLat}
+      bind:lng={placeLng}
+      placeholder="@Place (optional)"
     />
 
     <label class="track-toggle">
@@ -289,27 +295,6 @@
   .file-btn .count {
     font-weight: 700;
     color: var(--accent);
-  }
-
-  .place-input {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 6px 12px;
-    font-size: 13px;
-    flex: 1;
-    min-width: 120px;
-    color: var(--text);
-    background: transparent;
-    transition: border-color var(--dur-fast) var(--ease);
-  }
-
-  .place-input::placeholder {
-    color: var(--text-dim);
-  }
-
-  .place-input:focus {
-    outline: none;
-    border-color: var(--accent);
   }
 
   .track-toggle {

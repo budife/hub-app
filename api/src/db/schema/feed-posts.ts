@@ -6,6 +6,7 @@ import {
   timestamp,
   boolean,
   jsonb,
+  doublePrecision,
 } from 'drizzle-orm/pg-core';
 
 export const feedPosts = pgTable('feed_posts', {
@@ -15,6 +16,8 @@ export const feedPosts = pgTable('feed_posts', {
   photos: jsonb('photos').default([]).notNull(),
   placeId: uuid('place_id'),
   placeMention: text('place_mention'),
+  placeLat: doublePrecision('place_lat'),
+  placeLng: doublePrecision('place_lng'),
   trackToCalendar: boolean('track_to_calendar').default(true).notNull(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   deletedBy: uuid('deleted_by'),
