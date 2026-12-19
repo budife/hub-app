@@ -145,11 +145,17 @@
   }
 
   function addMarker(pin: Pin) {
+    const pinSvg = `
+      <svg width="28" height="38" viewBox="0 0 28 38" xmlns="http://www.w3.org/2000/svg">
+        <path d="M14 0C6.27 0 0 6.27 0 14c0 7.74 14 24 14 24s14-16.26 14-24C28 6.27 21.73 0 14 0z" fill="#16a34a"/>
+        <circle cx="14" cy="14" r="6" fill="white"/>
+      </svg>
+    `;
     const icon = L.divIcon({
       className: '',
-      html: '<span style="width:16px;height:16px;border-radius:50%;background:#16a34a;border:3px solid #fff;box-shadow:0 0 0 2px rgba(22,163,74,.35);display:block"></span>',
-      iconSize: [16, 16],
-      iconAnchor: [8, 8],
+      html: pinSvg,
+      iconSize: [28, 38],
+      iconAnchor: [14, 38],
     });
     const m = L.marker([pin.lat, pin.lng], { icon }).addTo(map);
     m.bindPopup(pinPopupHTML(pin));
@@ -214,11 +220,17 @@
 
   function addPostMarker(post: PostPin) {
     if (!L) return;
+    const pinSvg = `
+      <svg width="28" height="38" viewBox="0 0 28 38" xmlns="http://www.w3.org/2000/svg">
+        <path d="M14 0C6.27 0 0 6.27 0 14c0 7.74 14 24 14 24s14-16.26 14-24C28 6.27 21.73 0 14 0z" fill="#2563eb"/>
+        <circle cx="14" cy="14" r="6" fill="white"/>
+      </svg>
+    `;
     const icon = L.divIcon({
       className: '',
-      html: '<span style="width:16px;height:16px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 2px rgba(37,99,235,.35);display:block"></span>',
-      iconSize: [16, 16],
-      iconAnchor: [8, 8],
+      html: pinSvg,
+      iconSize: [28, 38],
+      iconAnchor: [14, 38],
     });
     const m = L.marker([post.placeLat, post.placeLng], { icon }).addTo(map);
     const photo = post.photos?.[0] ?? '';
