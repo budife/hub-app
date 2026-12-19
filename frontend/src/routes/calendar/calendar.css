@@ -913,6 +913,7 @@
   .cal-app .plan-modal .modal-body { padding: 20px 24px; }
   .cal-app .plan-modal .form-group { margin-bottom: 14px; }
   .cal-app .plan-modal label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
+  .cal-app .form-group .form-label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
   .cal-app .plan-modal .schedule-input { display: flex; flex-direction: column; gap: 6px; }
   .cal-app .plan-modal .schedule-row { display: flex; align-items: center; gap: 6px; }
   .cal-app .plan-modal .schedule-row .time-input { width: 128px; flex: 0 0 128px; padding: 8px 10px; font-size: 13px; border-radius: 10px; border: 1px solid #e2e8f0; }
@@ -1172,6 +1173,7 @@
     .cal-app .calendar-day, .cal-app .week-allday-cell, .cal-app .hour-cell, .cal-app .week-day-header.clickable, .cal-app .allday-cell, .cal-app .mini-date, .cal-app .nav-btn, .cal-app .nav-btn-icon, .cal-app .view-btn, .cal-app .toolbar-btn, .cal-app .btn-primary, .cal-app .btn-secondary, .cal-app .btn-danger, .cal-app .modal-close, .cal-app .mini-nav-btn { min-height: 44px; min-width: 44px; }
 
     .cal-app .form-group label { font-size: 13px; margin-bottom: 4px; }
+    .cal-app .form-group .form-label { font-size: 13px; margin-bottom: 4px; }
     .cal-app .checkbox-label { font-size: 14px; }
 
     .cal-app .calendar-header { height: auto; padding: 8px 12px; }

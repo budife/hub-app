@@ -708,7 +708,7 @@
       {/if}
     </header>
 
-    <div class="sidebar-overlay" class:visible={sidebarOpen} onclick={closeSidebar}></div>
+    <div class="sidebar-overlay" class:visible={sidebarOpen} aria-label="Tutup sidebar" onclick={closeSidebar} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}></div>
 
     <div class="calendar-layout">
       <aside class="calendar-sidebar" class:open={sidebarOpen}>
@@ -724,7 +724,7 @@
           <div class="mini-dates">
             {#each miniCells as c}
               <div class="mini-date" class:other-month={c.other} class:today={c.today} class:selected={c.selected}
-                   onclick={() => { selectedDate = new Date(c.date); currentDate = new Date(c.date); miniDate = new Date(c.date); closeSidebar(); }}>
+                   onclick={() => { selectedDate = new Date(c.date); currentDate = new Date(c.date); miniDate = new Date(c.date); closeSidebar(); }} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                 {c.date.getDate()}
               </div>
             {/each}
@@ -769,7 +769,7 @@
             <div class="calendar-grid">
               {#each monthCells as c}
                 <div class="calendar-day" class:other-month={c.other} class:today={c.today} class:selected={c.selected}
-                     onclick={() => onCellClick(c.date)}>
+                     onclick={() => onCellClick(c.date)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                   <div class="day-number">{c.date.getDate()}</div>
                   {#if loading}
                     <div class="day-events">
@@ -784,7 +784,7 @@
                             style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}"
                             title={ev.isPlan ? (ev.title + ' (Rencana)') : (ev.title + ' (Feed)')}
                             onclick={(e) => { e.stopPropagation(); openEvent(ev, e); }}
-                          >
+                           role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                             {ev.isPlan ? '☆' : '★'}
                           </span>
                         {/each}
@@ -809,7 +809,7 @@
             <div class="week-header">
               <div class="week-day-header empty-corner"></div>
               {#each weekDays as d}
-                <div class="week-day-header clickable" onclick={() => { selectedDate = new Date(d); currentDate = new Date(d); currentView = 'day'; }}>
+                <div class="week-day-header clickable" onclick={() => { selectedDate = new Date(d); currentDate = new Date(d); currentView = 'day'; }} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                   <div class="week-day-name">{DAYS[d.getDay()]}</div>
                   <div class="week-day-date">{d.getDate()}</div>
                 </div>
@@ -819,12 +819,12 @@
             <div class="week-allday-row">
               <div class="time-slot allday-slot">All day</div>
               {#each weekDays as d}
-                <div class="week-allday-cell" onclick={() => onCellClick(d)}>
+                <div class="week-allday-cell" onclick={() => onCellClick(d)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                   {#if loading}
                     <div class="event-item skeleton-loading" aria-hidden="true"></div>
                   {:else if getDayAllDayEvents(d).length}
                     {#each getDayAllDayEvents(d) as ev}
-                      <div class="event-item mini allday" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                      <div class="event-item mini allday" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                         <span class="star-indicator" style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}">
                           {ev.isPlan ? '☆' : '★'}
                         </span>
@@ -842,12 +842,12 @@
               {#each Array(24) as _, hour}
                 <div class="time-slot">{hour === 0 ? '12 AM' : hour < 12 ? hour + ' AM' : hour === 12 ? '12 PM' : (hour - 12) + ' PM'}</div>
                 {#each weekDays as d}
-                  <div class="hour-cell" onclick={() => onCellClick(d, hour)}>
+                  <div class="hour-cell" onclick={() => onCellClick(d)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                     {#if loading}
                       <div class="event-item skeleton-loading" aria-hidden="true"></div>
                     {:else if getEventsForHour(d, hour).length}
                       {#each getEventsForHour(d, hour) as ev}
-                        <div class="event-item mini timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                        <div class="event-item mini timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                           <span class="star-indicator" style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}">
                             {ev.isPlan ? '☆' : '★'}
                           </span>
@@ -871,14 +871,14 @@
 
             <div class="day-allday-row">
               <div class="time-slot allday-slot">All day</div>
-              <div class="allday-cell" onclick={() => onCellClick(currentDate)}>
+              <div class="allday-cell" onclick={() => onCellClick(currentDate)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                 {#if loading}
                   <div class="event-item skeleton-loading" aria-hidden="true"></div>
                 {:else if getDayAllDayEvents(currentDate).length === 0}
                   <span class="allday-placeholder">Tidak ada event</span>
                 {:else}
                   {#each getDayAllDayEvents(currentDate) as ev}
-                    <div class="event-item allday" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                    <div class="event-item allday" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                       <span class="star-indicator" style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}">
                         {ev.isPlan ? '☆' : '★'}
                       </span>
@@ -892,7 +892,7 @@
             <div class="day-grid">
               {#each Array(24) as _, hour}
                 <div class="time-slot">{hour === 0 ? '12 AM' : hour < 12 ? hour + ' AM' : hour === 12 ? '12 PM' : (hour - 12) + ' PM'}</div>
-                <div class="hour-cell" onclick={() => onCellClick(currentDate, hour)}>
+                <div class="hour-cell" onclick={() => onCellClick(currentDate)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                   {#if loading}
                     <div class="event-item skeleton-loading" aria-hidden="true"></div>
                   {:else if getEventsForHour(currentDate, hour).length}
@@ -903,7 +903,7 @@
                             {@const startH = getEventHour(s.startTime)}
                             {@const endH = s.endTime ? getEventHour(s.endTime) : startH}
                             {#if startH !== null && hour >= startH && hour <= (endH ?? startH)}
-                              <div class="event-item timed schedule-item" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                              <div class="event-item timed schedule-item" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                                 <span class="star-indicator" style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}">
                                   {ev.isPlan ? '☆' : '★'}
                                 </span>
@@ -914,7 +914,7 @@
                           {/if}
                         {/each}
                       {:else}
-                        <div class="event-item timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)}>
+                        <div class="event-item timed" style="border-left-color: var(--accent)" onclick={(e: MouseEvent) => openEvent(ev, e)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                           <span class="star-indicator" style="color: {(ev.color && /^#[0-9a-fA-F]{6}$/.test(ev.color)) ? ev.color : getUserColor(ev.userId || '', ev.username || '')}">
                             {ev.isPlan ? '☆' : '★'}
                           </span>
@@ -938,7 +938,7 @@
 
 {#if feedDetail}
   <div class="modal">
-    <div class="modal-backdrop" onclick={() => feedDetail = null}></div>
+    <div class="modal-backdrop" aria-label="Tutup detail" onclick={() => feedDetail = null} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}></div>
     <div class="modal-dialog feed-detail-dialog">
       <div class="modal-header">
         <h3>Detail Feed</h3>
@@ -969,7 +969,7 @@
 
 {#if modalOpen}
   <div class="modal">
-    <div class="modal-backdrop" onclick={closeModal}></div>
+    <div class="modal-backdrop" aria-label="Tutup dialog" onclick={closeModal} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}></div>
     <div class="modal-dialog review-modal">
       <div class="modal-header">
         <h3>{editingId ? 'Edit Momen' : 'Tambah Momen'}</h3>
@@ -985,35 +985,35 @@
           <div class="time-inputs" class:hidden={form.allDay}>
             <div class="form-row">
               <div class="form-group">
-                <label>Mulai</label>
-                <input type="time" class="form-control" bind:value={form.startTime} />
+                <label for="ev-start">Mulai</label>
+                <input type="time" class="form-control" id="ev-start" bind:value={form.startTime} />
               </div>
               <div class="form-group">
-                <label>Selesai</label>
-                <input type="time" class="form-control" bind:value={form.endTime} />
+                <label for="ev-end">Selesai</label>
+                <input type="time" class="form-control" id="ev-end" bind:value={form.endTime} />
               </div>
             </div>
           </div>
         </div>
         <div class="form-group rating-group">
-          <label>Rating</label>
+          <label for="rating-value">Rating</label>
           <div class="star-rating" role="radiogroup" aria-label="Rating">
             {#each [1,2,3,4,5] as star}
               <button type="button" class="star-btn" class:filled={Number(form.rating) >= star}
                       onclick={() => form.rating = String(star)} aria-label={`${star} bintang`}>★</button>
             {/each}
           </div>
-          <input type="hidden" bind:value={form.rating} />
+          <input id="rating-value" type="hidden" bind:value={form.rating} />
         </div>
         <div class="form-group">
-          <label>Ulasan</label>
-          <textarea class="form-control review-text" rows="4" bind:value={form.review}
+          <label for="ev-review">Ulasan</label>
+          <textarea class="form-control review-text" rows="4" id="ev-review" bind:value={form.review}
                     placeholder="Ceritakan pengalamanmu..." required></textarea>
           <div class="char-count">{form.review.length}/1000</div>
         </div>
         <div class="form-group">
-          <label>Foto (maks 5)</label>
-          <input type="file" class="form-control" accept="image/*" multiple onchange={handlePhotos} />
+          <label for="ev-photos">Foto (maks 5)</label>
+          <input type="file" class="form-control" accept="image/*" multiple id="ev-photos" onchange={handlePhotos} />
           <div class="photo-previews">
             {#each photoPreviews as preview}
               <div class="photo-preview">
@@ -1024,8 +1024,8 @@
           </div>
         </div>
         <div class="form-group">
-          <label>Lokasi (opsional)</label>
-          <input type="text" class="form-control" bind:value={form.location} placeholder="Nama tempat / alamat" />
+          <label for="ev-location">Lokasi (opsional)</label>
+          <input type="text" class="form-control" id="ev-location" bind:value={form.location} placeholder="Nama tempat / alamat" />
         </div>
         <input type="hidden" bind:value={form.title} />
         <input type="hidden" bind:value={form.date} />
@@ -1043,7 +1043,7 @@
 
 {#if planModalOpen}
   <div class="modal">
-    <div class="modal-backdrop" onclick={closePlanModal}></div>
+    <div class="modal-backdrop" aria-label="Tutup dialog rencana" onclick={closePlanModal} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}></div>
     <div class="modal-dialog plan-modal">
       <div class="modal-header">
         <h3>{editingPlanId ? 'Edit Rencana' : 'Tambah Rencana'}</h3>
@@ -1052,29 +1052,29 @@
       <form class="modal-body" onsubmit={submitPlan}>
         {#if planError}<p class="plan-error">{planError}</p>{/if}
         <div class="form-group">
-          <label>Tanggal</label>
-          <input type="date" class="form-control" bind:value={planDate} readonly />
+          <label for="plan-date">Tanggal</label>
+          <input type="date" class="form-control" id="plan-date" bind:value={planDate} readonly />
         </div>
         <div class="form-group">
-          <label>Judul</label>
-          <input class="form-control" bind:value={planForm.title} placeholder="Mis. Koki bulan ini" maxlength="255" required />
+          <label for="plan-title">Judul</label>
+          <input class="form-control" id="plan-title" bind:value={planForm.title} placeholder="Mis. Koki bulan ini" maxlength="255" required />
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label>@Place</label>
-            <input class="form-control" bind:value={planForm.location} placeholder="Nama tempat" />
+            <label for="plan-place">@Place</label>
+            <input class="form-control" id="plan-place" bind:value={planForm.location} placeholder="Nama tempat" />
           </div>
           <div class="form-group">
-            <label>Kategori / Tag</label>
-            <input class="form-control" bind:value={planForm.tags} placeholder="masak, keluarga" />
+            <label for="plan-tags">Kategori / Tag</label>
+            <input class="form-control" id="plan-tags" bind:value={planForm.tags} placeholder="masak, keluarga" />
           </div>
         </div>
         <div class="form-group">
-          <label>Catatan</label>
-          <textarea class="form-control" rows="3" bind:value={planForm.content} placeholder="Detail, referensi, atau ide..."></textarea>
+          <label for="plan-notes">Catatan</label>
+          <textarea class="form-control" rows="3" id="plan-notes" bind:value={planForm.content} placeholder="Detail, referensi, atau ide..."></textarea>
         </div>
         <div class="form-group">
-          <label>Jadwal Kegiatan</label>
+          <div class="form-label">Jadwal Kegiatan</div>
           <div class="schedule-input">
             {#each planForm.schedule as item, i}
               <div class="schedule-row">
@@ -1087,7 +1087,7 @@
           </div>
         </div>
         <div class="form-group">
-          <label>Foto</label>
+          <div class="form-label">Foto</div>
           <div class="photo-upload">
             <label class="file-btn" for="plan-photos">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
@@ -1125,7 +1125,7 @@
 
 {#if dayModalOpen}
   <div class="modal day-modal">
-    <div class="modal-backdrop" onclick={closeDayModal}></div>
+    <div class="modal-backdrop" aria-label="Tutup dialog" onclick={closeDayModal} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}></div>
     <div class="modal-dialog day-modal-dialog">
       <div class="modal-header">
         <h3>{dayModalDate ? formatDateID(dayModalDate) : 'Detail Hari'}</h3>
@@ -1194,7 +1194,7 @@
                     <div class="day-event-content">{ev.content}</div>
                   {/if}
                   {#if ev.photos?.length}
-                    <div class="day-event-photos-collage" onclick={() => openLightbox(ev.photos!, 0)}>
+                    <div class="day-event-photos-collage" aria-label="Buka galeri foto" onclick={() => openLightbox(ev.photos!, 0)} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                       {#if ev.photos.length <= 4}
                         {#each ev.photos as src}
                           <div class="collage-item" style="width: {ev.photos.length === 1 ? '120px' : ev.photos.length === 2 ? '140px' : '100px'}; height: {ev.photos.length === 1 ? '120px' : '90px'};">
@@ -1258,17 +1258,17 @@
 {/if}
 
 {#if lightbox}
-  <div class="lb-backdrop" onclick={closeLightbox}>
+  <div class="lb-backdrop" aria-label="Tutup galeri" onclick={closeLightbox} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
     <div class="lb-card">
       <button class="lb-close" onclick={closeLightbox}>×</button>
       <div class="lb-stage">
         <button class="lb-nav" onclick={() => lbStep(-1)}>‹</button>
-        <img src={lightbox.photos[lightbox.index]} alt="Full size photo" />
+        <img src={lightbox.photos[lightbox.index]} alt={`Galeri acara ${lightbox.index + 1} dari ${lightbox.photos.length}`} />
         <button class="lb-nav" style="right: 8px; left: auto;" onclick={() => lbStep(1)}>›</button>
       </div>
       <div class="lb-thumbs">
         {#each lightbox.photos as src, i}
-          <div class="lb-thumb" class:active={i === lightbox.index} onclick={() => { const lb = lightbox; if (lb) lightbox = { photos: lb.photos, index: i }; }}>
+          <div class="lb-thumb" class:active={i === lightbox.index} aria-label={`Thumbnail ${i + 1}`} onclick={() => { const lb = lightbox; if (lb) lightbox = { photos: lb.photos, index: i }; }} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
             <img src={src} alt="Thumb" />
           </div>
         {/each}
@@ -1280,7 +1280,7 @@
 
 {#if planDeleteConfirm}
   <div class="modal" style="z-index: 1100;">
-    <div class="modal-backdrop" onclick={cancelDeletePlan}></div>
+    <div class="modal-backdrop" aria-label="Batalkan hapus rencana" onclick={cancelDeletePlan} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}></div>
     <div class="modal-dialog delete-confirm">
       <div class="confirm-text">
         <h3>Hapus rencana ini?</h3>
