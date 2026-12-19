@@ -65,6 +65,43 @@
   let filterMode = $state<FilterMode>('all');
   let searchQuery = $state('');
 
+  type CalloutCard = {
+    key: string;
+    kind: 'pin' | 'post';
+    id: string;
+    lat: number;
+    lng: number;
+    title: string;
+    subtitle: string;
+    photo: string;
+    badge: string;
+  };
+
+  let cards = $state<CalloutCard[]>([]);
+  let cardOrder = $state<string[]>([]);
+  let hoverKey = $state<string | null>(null);
+  let selectedKey = $state<string | null>(null);
+  let showAllLines = $state(false);
+  let calloutPanelOpen = $state(true);
+  let calloutListEl: HTMLDivElement | undefined;
+  let calloutSvg: SVGSVGElement | null = null;
+  let recalcRaf = 0;
+  let lastOrderKey = '';
+  let currentLines: { key: string; d: string }[] = [];
+  const renderedPaths = new Map<string, SVGPathElement>();
+
+  let activeKey = $derived(hoverKey ?? selectedKey);
+
+  let sortedCards = $derived.by(() => {
+    if (cardOrder.length === 0) return cards;
+    const idx = new Map(cardOrder.map((k, i) => [k, i] as const));
+    return [...cards].sort(
+      (a, b) =>
+        (idx.get(a.key) ?? Number.MAX_SAFE_INTEGER) -
+        (idx.get(b.key) ?? Number.MAX_SAFE_INTEGER)
+    );
+  });
+
   let reviewDraft = $state({
     placeName: '',
     rating: 5,
@@ -144,20 +181,29 @@
     }
   }
 
-  function addMarker(pin: Pin) {
-    const pinSvg = `
-      <svg width="28" height="38" viewBox="0 0 28 38" xmlns="http://www.w3.org/2000/svg">
-        <path d="M14 0C6.27 0 0 6.27 0 14c0 7.74 14 24 14 24s14-16.26 14-24C28 6.27 21.73 0 14 0z" fill="#16a34a"/>
-        <circle cx="14" cy="14" r="6" fill="white"/>
-      </svg>
+  function photoPinHTML(photo: string, color: string, fallback: string) {
+    return `
+      <div class="photo-pin" style="--pin-color:${color}">
+        <div class="photo-pin-frame">
+          ${photo ? `<img src="${esc(photo)}" alt="" draggable="false" />` : `<span class="photo-pin-fallback">${fallback}</span>`}
+        </div>
+        <span class="photo-pin-tail"></span>
+      </div>
     `;
+  }
+
+  function addMarker(pin: Pin) {
     const icon = L.divIcon({
       className: '',
-      html: pinSvg,
-      iconSize: [28, 38],
-      iconAnchor: [14, 38],
+      html: photoPinHTML(pinPhoto(pin), '#16a34a', '📍'),
+      iconSize: [44, 52],
+      iconAnchor: [22, 52],
     });
     const m = L.marker([pin.lat, pin.lng], { icon }).addTo(map);
+    const key = `pin:${pin.id}`;
+    m.on('mouseover', () => { hoverKey = key; });
+    m.on('mouseout', () => { if (hoverKey === key) hoverKey = null; });
+    m.on('click', () => { selectedKey = key; });
     m.bindPopup(pinPopupHTML(pin));
     m.on('popupopen', () => {
       // Leaflet 1.9.4 exposes getElement() (the popup container), not
@@ -220,19 +266,17 @@
 
   function addPostMarker(post: PostPin) {
     if (!L) return;
-    const pinSvg = `
-      <svg width="28" height="38" viewBox="0 0 28 38" xmlns="http://www.w3.org/2000/svg">
-        <path d="M14 0C6.27 0 0 6.27 0 14c0 7.74 14 24 14 24s14-16.26 14-24C28 6.27 21.73 0 14 0z" fill="#2563eb"/>
-        <circle cx="14" cy="14" r="6" fill="white"/>
-      </svg>
-    `;
     const icon = L.divIcon({
       className: '',
-      html: pinSvg,
-      iconSize: [28, 38],
-      iconAnchor: [14, 38],
+      html: photoPinHTML(post.photos?.[0] ?? '', '#2563eb', '📷'),
+      iconSize: [44, 52],
+      iconAnchor: [22, 52],
     });
     const m = L.marker([post.placeLat, post.placeLng], { icon }).addTo(map);
+    const key = `post:${post.id}`;
+    m.on('mouseover', () => { hoverKey = key; });
+    m.on('mouseout', () => { if (hoverKey === key) hoverKey = null; });
+    m.on('click', () => { selectedKey = key; });
     const photo = post.photos?.[0] ?? '';
     const mention = post.placeMention ? post.placeMention.replace(/^@/, '') : '';
     m.bindPopup(`
@@ -290,9 +334,202 @@
     renderMarkers();
   }
 
+  function rebuildCards() {
+    const next: CalloutCard[] = [];
+    pins.forEach((pin) => {
+      if (!visiblePin(pin)) return;
+      const rating = pinRating(pin);
+      next.push({
+        key: `pin:${pin.id}`,
+        kind: 'pin',
+        id: pin.id,
+        lat: pin.lat,
+        lng: pin.lng,
+        title: pin.name,
+        subtitle: pinText(pin) || formatDate(pinVisitDate(pin)),
+        photo: pinPhoto(pin),
+        badge: rating ? `★ ${rating.avg.toFixed(1)}` : 'Review',
+      });
+    });
+    if (filterMode !== 'reviewed' && showPosts) {
+      posts.forEach((post) => {
+        if (!visiblePost(post)) return;
+        const mention = post.placeMention ? post.placeMention.replace(/^@/, '') : '';
+        next.push({
+          key: `post:${post.id}`,
+          kind: 'post',
+          id: post.id,
+          lat: post.placeLat,
+          lng: post.placeLng,
+          title: post.userName,
+          subtitle: mention ? `@${mention}` : post.content,
+          photo: post.photos?.[0] ?? '',
+          badge: 'Feed',
+        });
+      });
+    }
+    cards = next;
+  }
+
+  function trackPanelScroll(node: HTMLElement) {
+    const onScroll = () => scheduleRecalc();
+    node.addEventListener('scroll', onScroll, { passive: true });
+    return {
+      destroy() {
+        node.removeEventListener('scroll', onScroll);
+      },
+    };
+  }
+
+  function scheduleRecalc() {
+    if (recalcRaf) return;
+    recalcRaf = requestAnimationFrame(() => {
+      recalcRaf = 0;
+      recalcCallouts();
+    });
+  }
+
+  function clearCallouts() {
+    currentLines = [];
+    renderedPaths.forEach((el) => el.remove());
+    renderedPaths.clear();
+  }
+
+  function orthoPath(x1: number, y1: number, gx: number, y2: number, x2: number): string {
+    const f = (n: number) => n.toFixed(1);
+    if (Math.abs(y2 - y1) < 1.5) return `M ${f(x1)} ${f(y1)} L ${f(x2)} ${f(y2)}`;
+    const r = 8;
+    const sx = gx >= x1 ? 1 : -1;
+    const sy = y2 >= y1 ? 1 : -1;
+    const ex = x2 >= gx ? 1 : -1;
+    const r1 = Math.min(r, Math.abs(gx - x1) / 2, Math.abs(y2 - y1) / 2);
+    const r2 = Math.min(r, Math.abs(x2 - gx) / 2, Math.abs(y2 - y1) / 2);
+    return [
+      `M ${f(x1)} ${f(y1)}`,
+      `L ${f(gx - sx * r1)} ${f(y1)}`,
+      `Q ${f(gx)} ${f(y1)} ${f(gx)} ${f(y1 + sy * r1)}`,
+      `L ${f(gx)} ${f(y2 - sy * r2)}`,
+      `Q ${f(gx)} ${f(y2)} ${f(gx + ex * r2)} ${f(y2)}`,
+      `L ${f(x2)} ${f(y2)}`,
+    ].join(' ');
+  }
+
+  function recalcCallouts() {
+    if (!map || !calloutSvg || !calloutListEl || !calloutPanelOpen || cards.length === 0) {
+      clearCallouts();
+      return;
+    }
+
+    const size = map.getSize();
+    calloutSvg.setAttribute('width', String(size.x));
+    calloutSvg.setAttribute('height', String(size.y));
+    const vp = map.containerPointToLayerPoint([0, 0]);
+    calloutSvg.setAttribute('viewBox', `${vp.x} ${vp.y} ${size.x} ${size.y}`);
+
+    const entries = cards.map((card) => ({
+      card,
+      cp: map.latLngToContainerPoint([card.lat, card.lng]),
+    }));
+
+    // Urutkan kartu mengikuti screenY pin (atas -> bawah) supaya garis tidak menyilang.
+    const order = [...entries].sort((a, b) => a.cp.y - b.cp.y).map((e) => e.card.key);
+    const orderKey = order.join('\u0001');
+    if (orderKey !== lastOrderKey) {
+      lastOrderKey = orderKey;
+      cardOrder = order;
+      // Ukur ulang frame berikutnya setelah Svelte selesai reorder DOM panel.
+      scheduleRecalc();
+      return;
+    }
+
+    const mapRect = mapEl.getBoundingClientRect();
+    const listRect = calloutListEl.getBoundingClientRect();
+
+    const cardEls = new Map<string, HTMLElement>();
+    calloutListEl.querySelectorAll<HTMLElement>('[data-card-key]').forEach((el) => {
+      const key = el.dataset.cardKey;
+      if (key) cardEls.set(key, el);
+    });
+
+    const pinHalf = 22;
+    let maxPinRight = 0;
+    entries.forEach(({ cp }) => {
+      if (cp.x + pinHalf > maxPinRight) maxPinRight = cp.x + pinHalf;
+    });
+
+    const nextLines: { key: string; d: string }[] = [];
+    entries.forEach(({ card, cp }) => {
+      if (cp.x < -4 || cp.x > size.x + 4 || cp.y < -4 || cp.y > size.y + 4) return;
+      const el = cardEls.get(card.key);
+      if (!el) return;
+      const cardRect = el.getBoundingClientRect();
+      if (cardRect.height === 0) return;
+      if (cardRect.bottom < listRect.top + 2 || cardRect.top > listRect.bottom - 2) return;
+
+      const x1 = cp.x;
+      const y1 = cp.y;
+      const x2 = cardRect.left - mapRect.left;
+      const y2 = cardRect.top + cardRect.height / 2 - mapRect.top;
+
+      const gutterLimit = x2 - 14;
+      let gx = Math.max(maxPinRight + 16, x2 * 0.55);
+      if (gx > gutterLimit) gx = gutterLimit;
+      if (gx < x1 + 8) gx = Math.min(x1 + 8, gutterLimit);
+
+      const p1 = map.containerPointToLayerPoint([x1, y1]);
+      const p2 = map.containerPointToLayerPoint([x2, y2]);
+      const gL = map.containerPointToLayerPoint([gx, 0]);
+
+      nextLines.push({ key: card.key, d: orthoPath(p1.x, p1.y, gL.x, p2.y, p2.x) });
+    });
+
+    currentLines = nextLines;
+    syncCalloutPaths(nextLines);
+  }
+
+  function syncCalloutPaths(next: { key: string; d: string }[]) {
+    if (!calloutSvg) return;
+    const seen = new Set(next.map((n) => n.key));
+    renderedPaths.forEach((el, key) => {
+      if (!seen.has(key)) {
+        el.remove();
+        renderedPaths.delete(key);
+      }
+    });
+    next.forEach(({ key, d }) => {
+      let el = renderedPaths.get(key);
+      if (!el) {
+        el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        el.setAttribute('fill', 'none');
+        el.setAttribute('stroke-linecap', 'round');
+        el.setAttribute('stroke-linejoin', 'round');
+        calloutSvg!.appendChild(el);
+        renderedPaths.set(key, el);
+      }
+      el.setAttribute('d', d);
+    });
+    applyCalloutStyles();
+  }
+
+  function applyCalloutStyles() {
+    const active = activeKey;
+    renderedPaths.forEach((el, key) => {
+      const isActive = key === active;
+      const visible = showAllLines || isActive;
+      el.style.display = visible ? '' : 'none';
+      el.setAttribute('stroke', '#2563EB');
+      el.setAttribute('stroke-width', isActive ? '1.75' : '1');
+      if (isActive) el.setAttribute('opacity', '1');
+      else if (showAllLines && active) el.setAttribute('opacity', '0.2');
+      else el.setAttribute('opacity', '0.45');
+      if (isActive) calloutSvg?.appendChild(el);
+    });
+  }
+
   onMount(() => {
     const mq = window.matchMedia('(max-width: 768px)');
     isMobile = mq.matches;
+    calloutPanelOpen = !isMobile;
     if (!isMobile) sidebarOpen = true;
     const onMq = (e: MediaQueryListEvent) => {
       isMobile = e.matches;
@@ -332,6 +569,20 @@
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
+    const calloutPane = map.createPane('calloutPane');
+    calloutPane.style.zIndex = '350';
+    calloutPane.style.pointerEvents = 'none';
+    calloutSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    calloutSvg.style.position = 'absolute';
+    calloutSvg.style.left = '0';
+    calloutSvg.style.top = '0';
+    calloutSvg.style.overflow = 'visible';
+    calloutSvg.style.pointerEvents = 'none';
+    calloutPane.appendChild(calloutSvg);
+
+    map.on('move zoom zoomend resize', scheduleRecalc);
+    window.addEventListener('resize', scheduleRecalc);
+
     pins.forEach(addMarker);
 
     loadPosts();
@@ -360,8 +611,17 @@
     pins;
     reviews;
     posts;
+    rebuildCards();
     if (!map || !loadedData) return;
     renderMarkers();
+    scheduleRecalc();
+  });
+
+  $effect(() => {
+    hoverKey;
+    selectedKey;
+    showAllLines;
+    applyCalloutStyles();
   });
 
   $effect(() => {
@@ -371,7 +631,19 @@
     return () => clearTimeout(timer);
   });
 
+  $effect(() => {
+    calloutPanelOpen;
+    if (!map) return;
+    const timer = setTimeout(() => {
+      map.invalidateSize();
+      scheduleRecalc();
+    }, 320);
+    return () => clearTimeout(timer);
+  });
+
   onDestroy(() => {
+    if (recalcRaf) cancelAnimationFrame(recalcRaf);
+    window.removeEventListener('resize', scheduleRecalc);
     if (map) map.remove();
   });
 
@@ -876,6 +1148,67 @@
     {/if}
     <div id="map" bind:this={mapEl}></div>
   </main>
+
+  <aside class="callout-panel" class:collapsed={!calloutPanelOpen}>
+    <div class="callout-head">
+      <div class="callout-title">
+        <strong>Lokasi</strong>
+        <span>{cards.length} titik</span>
+      </div>
+      <button type="button" class="icon-btn" onclick={() => (calloutPanelOpen = false)} aria-label="Tutup daftar lokasi">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6" /></svg>
+      </button>
+    </div>
+    <div class="callout-toolbar">
+      <label class="switch">
+        <input type="checkbox" bind:checked={showAllLines} />
+        <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        <span class="switch-label">Tampilkan semua garis</span>
+      </label>
+    </div>
+    <div class="callout-list" bind:this={calloutListEl} use:trackPanelScroll>
+      {#if sortedCards.length === 0}
+        <div class="callout-empty">Belum ada titik untuk ditampilkan.</div>
+      {:else}
+        {#each sortedCards as card (card.key)}
+          <button
+            type="button"
+            class="callout-card"
+            class:active={activeKey === card.key}
+            class:feed={card.kind === 'post'}
+            data-card-key={card.key}
+            onmouseenter={() => (hoverKey = card.key)}
+            onmouseleave={() => { if (hoverKey === card.key) hoverKey = null; }}
+            onfocus={() => (hoverKey = card.key)}
+            onblur={() => { if (hoverKey === card.key) hoverKey = null; }}
+            onclick={() => (selectedKey = selectedKey === card.key ? null : card.key)}
+          >
+            <span class="callout-thumb">
+              {#if card.photo}
+                <img src={card.photo} alt="" loading="lazy" />
+              {:else}
+                <span class="callout-thumb-empty">{card.kind === 'post' ? '📷' : '📍'}</span>
+              {/if}
+            </span>
+            <span class="callout-info">
+              <span class="callout-name-row">
+                <strong>{card.title}</strong>
+                <em class="callout-badge">{card.badge}</em>
+              </span>
+              <span class="callout-sub">{card.subtitle}</span>
+            </span>
+          </button>
+        {/each}
+      {/if}
+    </div>
+  </aside>
+
+  {#if !calloutPanelOpen}
+    <button type="button" class="callout-toggle" onclick={() => (calloutPanelOpen = true)} aria-label="Buka daftar lokasi">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
+      <span>Lokasi</span>
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -1224,9 +1557,230 @@
   .toggle-btn:hover {
     background: var(--surface-solid);
   }
-  .scrim {
-    display: none;
+
+  /* ===== Map Callout Lines ===== */
+  :global(.photo-pin) {
+    position: relative;
+    width: 44px;
+    height: 52px;
+    filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.28));
+    transition: transform 0.12s ease;
+    transform-origin: 50% 100%;
   }
+  :global(.photo-pin:hover) {
+    transform: scale(1.06);
+  }
+  :global(.photo-pin-frame) {
+    width: 44px;
+    height: 44px;
+    box-sizing: border-box;
+    border-radius: 12px;
+    background: #fff;
+    border: 3px solid var(--pin-color, #16a34a);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+  }
+  :global(.photo-pin-frame img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  :global(.photo-pin-fallback) {
+    font-size: 18px;
+    line-height: 1;
+  }
+  :global(.photo-pin-tail) {
+    position: absolute;
+    left: 50%;
+    top: 40px;
+    transform: translateX(-50%);
+    width: 0;
+    height: 0;
+    border-left: 6px solid transparent;
+    border-right: 6px solid transparent;
+    border-top: 10px solid var(--pin-color, #16a34a);
+  }
+  .callout-panel {
+    width: 288px;
+    flex-shrink: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.94);
+    border-left: 1px solid var(--border);
+    box-shadow: -8px 0 32px rgba(15, 23, 42, 0.06);
+    backdrop-filter: blur(var(--frost));
+    -webkit-backdrop-filter: blur(var(--frost));
+    transition: width 0.3s ease, opacity 0.3s ease, border-color 0.3s ease;
+  }
+  .callout-panel.collapsed {
+    width: 0 !important;
+    border-left: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .callout-head {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.7);
+  }
+  .callout-title {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin-right: auto;
+  }
+  .callout-title strong {
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.2;
+  }
+  .callout-title span {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .callout-toolbar {
+    flex-shrink: 0;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .callout-toolbar .switch {
+    font-size: 11.5px;
+  }
+  .callout-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .callout-card {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.82);
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  }
+  .callout-card:hover,
+  .callout-card.active {
+    border-color: #2563eb;
+    background: #fff;
+    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.18);
+  }
+  .callout-thumb {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    display: grid;
+    place-items: center;
+  }
+  .callout-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .callout-thumb-empty {
+    font-size: 17px;
+    line-height: 1;
+  }
+  .callout-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .callout-name-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .callout-name-row strong {
+    flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .callout-badge {
+    flex-shrink: 0;
+    font-style: normal;
+    font-size: 10px;
+    font-weight: 600;
+    color: #2563eb;
+    background: #eff6ff;
+    border-radius: 999px;
+    padding: 1px 6px;
+  }
+  .callout-card.feed .callout-badge {
+    color: var(--accent);
+    background: var(--accent-bg);
+  }
+  .callout-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .callout-empty {
+    padding: 26px 12px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .callout-toggle {
+    position: absolute;
+    right: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 14px 0 12px;
+    border: 1px solid var(--border);
+    border-right: 0;
+    border-radius: 999px 0 0 999px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(var(--frost));
+    -webkit-backdrop-filter: blur(var(--frost));
+    box-shadow: -2px 4px 16px rgba(15, 23, 42, 0.12);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .callout-toggle:hover {
+    background: var(--surface-solid);
+  }
+
   @media (max-width: 768px) {
     .scrim {
       display: block;
@@ -1263,6 +1817,26 @@
     .toggle-btn {
       top: 12px;
       left: 12px;
+    }
+    .callout-panel {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      right: 0;
+      width: min(288px, 82vw);
+      z-index: 1200;
+      opacity: 1;
+      transform: translateX(0);
+      transition: transform 0.3s ease;
+      box-shadow: 0 0 40px rgba(15, 23, 42, 0.25);
+    }
+    .callout-panel.collapsed {
+      width: min(288px, 82vw) !important;
+      opacity: 1;
+      transform: translateX(100%);
+    }
+    .callout-toggle {
+      right: 12px;
     }
   }
 
