@@ -687,24 +687,24 @@
           <button class="mode-btn" class:active={mode === 'planning'} onclick={() => mode = 'planning'}>Planning Mode</button>
         </div>
       </div>
-      <div class="toolbar-center">
-        {#if mode === 'calendar'}
+      {#if mode === 'calendar'}
+        <div class="toolbar-center">
           {#each ['day','week','month'] as v}
             <button class="view-btn" class:active={currentView === v} onclick={() => switchView(v)}>
               {v[0].toUpperCase() + v.slice(1)}
             </button>
           {/each}
-        {/if}
-      </div>
-      <div class="toolbar-right">
-        {#if allMembers.length > 0}
+        </div>
+      {/if}
+      {#if allMembers.length > 0}
+        <div class="toolbar-right">
           <span class="filter-badge" class:active={filteredUserId !== null}>
             {filteredUserId
               ? (() => { const m = allMembers.find(x => x.userId === filteredUserId); return m ? m.displayName : 'Filtered'; })()
               : 'Semua'}
           </span>
-        {/if}
-      </div>
+        </div>
+      {/if}
     </header>
 
     <div class="sidebar-overlay" class:visible={sidebarOpen} onclick={closeSidebar}></div>
@@ -2384,7 +2384,7 @@
     .calendar-sidebar {
       position: fixed;
       left: -250px;
-      top: 48px;
+      top: 56px;
       bottom: 0;
       width: 250px;
       z-index: 200;
@@ -2407,7 +2407,7 @@
     .calendar-layout { flex-direction: column; }
     .calendar-main { width: 100%; min-height: 0; }
 
-    .month-view { overflow-x: auto; min-height: 0; }
+    .month-view { overflow: auto; min-height: 0; }
     .weekday-headers { min-width: 600px; }
     .calendar-grid { flex: none; min-width: 600px; grid-auto-rows: auto; }
     .calendar-day { min-width: 85px; min-height: 70px; height: 70px; padding: 4px; }
@@ -2422,14 +2422,15 @@
     .add-plan-hint { font-size: 9px; padding: 1px 4px; opacity: 1; }
 
     .week-view { overflow: auto; min-height: 0; }
-    .week-header { min-width: 600px; min-height: 0; height: 60px; }
-    .week-grid { min-width: 600px; min-height: 450px; }
+    .week-header { min-width: 600px; min-height: 0; height: 60px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .week-grid { min-width: 600px; min-height: 450px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
     .week-day-header { min-width: 85px; padding: 6px 2px; }
     .week-day-name { font-size: 9px; }
     .week-day-date { font-size: 13px; }
     .week-day-header.today .week-day-date { width: 24px; height: 24px; font-size: 11px; }
     .time-slot { display: none; }
-    .week-allday-row { min-width: 600px; min-height: 0; height: 60px; }
+    .week-day-header.empty-corner { display: none; }
+    .week-allday-row { min-width: 600px; min-height: 0; height: 60px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
     .week-allday-cell { min-width: 85px; padding: 3px; min-height: 30px; }
     .hour-cell { min-width: 85px; min-height: 38px; padding: 2px 4px; }
     .event-item.mini { font-size: 9px; padding: 1px 4px; }
@@ -2437,10 +2438,10 @@
     .day-view { overflow: auto; min-height: 0; }
     .day-header { padding: 10px 12px; flex-wrap: wrap; gap: 8px; }
     .day-title { font-size: 16px; }
-    .day-allday-row { min-width: 320px; min-height: 0; height: 50px; }
+    .day-allday-row { min-width: 320px; min-height: 0; height: 50px; grid-template-columns: 1fr; }
     .allday-slot { display: none; }
     .allday-cell { min-width: 260px; padding: 6px 8px; min-height: 35px; }
-    .day-grid { min-width: 320px; min-height: 450px; }
+    .day-grid { min-width: 320px; min-height: 450px; grid-template-columns: 1fr; }
     .hour-cell { min-width: 260px; min-height: 42px; padding: 4px 6px; }
     .event-item { font-size: 11px; padding: 3px 8px; }
 
@@ -2501,7 +2502,7 @@
   @media (max-width: 768px) and (orientation: landscape) {
     .modal-dialog { height: 80vh; max-height: 80vh; }
     .modal-body { max-height: calc(80vh - 100px); }
-    .calendar-sidebar { top: 48px; height: calc(100vh - 48px); }
+    .calendar-sidebar { top: 56px; height: calc(100vh - 56px); }
   }
 
   @media (max-width: 900px) {
