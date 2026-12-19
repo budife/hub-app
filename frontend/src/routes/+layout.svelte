@@ -57,14 +57,15 @@ import { goto } from '$app/navigation';
     const season = getCurrentSeason();
     applySeason(season);
 
-    // Server load already resolved the session (including silent refresh);
-    // only hit the API on the client when SSR had no user yet.
+    // Server load already resolved the session (including silent refresh).
+    // On auth pages we skip the client check: SSR already answered null, and
+    // an anonymous visitor would only add a noisy 401 + pointless refresh.
     if (data.user) {
       // Seed the store so the immediate subscription value is not null and
       // ensureAuth() does not duplicate the /api/auth/me request.
       userStore.set(data.user);
       setUser(data.user);
-    } else {
+    } else if (!data.isAuthPage) {
       getUser().then((u) => {
         user = u;
       });

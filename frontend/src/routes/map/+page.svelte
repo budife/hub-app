@@ -154,7 +154,9 @@
     const m = L.marker([pin.lat, pin.lng], { icon }).addTo(map);
     m.bindPopup(pinPopupHTML(pin));
     m.on('popupopen', () => {
-      const node = m.getPopup()?.getContentNode() as HTMLElement | null;
+      // Leaflet 1.9.4 exposes getElement() (the popup container), not
+      // getContentNode() — the latter doesn't exist and threw on popup open.
+      const node = m.getPopup()?.getElement() as HTMLElement | null;
       node?.querySelector<HTMLElement>('[data-review-pin]')?.addEventListener('click', () => {
         m.closePopup();
         openReviewForPin(pin);
