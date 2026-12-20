@@ -25,6 +25,7 @@
   let error = $state('');
   let timer: ReturnType<typeof setTimeout> | undefined;
   let session = 0;
+  const cache = new Map<string, { places: any[]; expires: number }>();
 
   async function runSearch(q: string) {
     const term = q.trim();
@@ -33,13 +34,28 @@
       open = false;
       return;
     }
+    const key = term.toLowerCase();
+    const cached = cache.get(key);
+    if (cached && cached.expires > Date.now()) {
+      results = cached.places;
+      open = results.length > 0;
+      error = '';
+      loading = false;
+      return;
+    }
     const id = ++session;
     loading = true;
     error = '';
     try {
       const res = await feed.searchPlaces(term, 5);
       if (id !== session) return;
-      results = res?.places ?? res ?? [];
+      const places = res?.places ?? res ?? [];
+      cache.set(key, { places, expires: Date.now() + 5 * 60 * 1000 });
+      if (cache.size > 100) {
+        const oldest = cache.keys().next().value;
+        if (oldest) cache.delete(oldest);
+      }
+      results = places;
       open = results.length > 0;
     } catch (err: any) {
       if (id === session) {

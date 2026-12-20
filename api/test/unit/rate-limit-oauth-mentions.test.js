@@ -7,7 +7,7 @@ const { extractMentions } = require('../../dist/services/notifications.service.j
 // The rate limiter reads headers off a Hono Context. Build a minimal fake
 // that only exposes what clientIp() touches.
 function ctxWith(headers) {
-  return { req: { header: (name) => headers[name.toLowerCase()] } };
+  return { req: { header: (name) => headers[name.toLowerCase()] }, get: () => null };
 }
 
 test('clientIp takes the LAST X-Forwarded-For entry, never the first', () => {
@@ -35,6 +35,7 @@ test('spoofing X-Forwarded-For does not create a new bucket', async () => {
       method: 'POST',
       header: (name) => (name === 'x-forwarded-for' ? ipHeader : undefined),
     },
+    get: () => null,
     header: () => {},
     json: (body, status) => ({ status, body }),
   });
@@ -56,10 +57,50 @@ test('spoofing X-Forwarded-For does not create a new bucket', async () => {
   assert.ok(!res2 || res2.status !== 429, 'a different real proxy IP is a different client');
 });
 
+test('geo search has a separate, larger quota for signed-in users', async () => {
+  const limiter = new RateLimiter();
+  const rule = RATE_RULES['GET /geo/search'];
+  assert.ok(rule, 'geo search must be in RATE_RULES');
+  assert.equal(rule.max, 30);
+  assert.equal(rule.userMax, 120);
+
+  const fakeContext = (user, ip = '10.0.0.5') => ({
+    req: {
+      path: '/api/geo/search',
+      method: 'GET',
+      header: (name) => (name === 'x-forwarded-for' ? ip : undefined),
+    },
+    get: (name) => (name === 'user' ? user : null),
+    header: () => {},
+    json: (body, status) => ({ status, body }),
+  });
+
+  const userA = fakeContext({ sub: 'user-a' });
+  const responses = [];
+  for (let i = 0; i <= rule.userMax; i++) {
+    responses.push(await limiter.handle(userA, async () => {}));
+  }
+  assert.equal(responses.filter((r) => r && r.status === 429).length, 1);
+
+  const userB = fakeContext({ sub: 'user-b' });
+  for (let i = 0; i < 40; i++) {
+    const res = await limiter.handle(userB, async () => {});
+    assert.ok(!res || res.status !== 429, 'another user must have its own bucket');
+  }
+
+  const anonymous = fakeContext(null, '10.0.0.99');
+  const anonResponses = [];
+  for (let i = 0; i <= rule.max; i++) {
+    anonResponses.push(await limiter.handle(anonymous, async () => {}));
+  }
+  assert.equal(anonResponses.filter((r) => r && r.status === 429).length, 1);
+});
+
 test('non-limited endpoints pass through without touching buckets', async () => {
   const limiter = new RateLimiter();
   const fake = {
     req: { path: '/api/me', method: 'GET', header: () => undefined },
+    get: () => null,
     header: () => {},
   };
   let called = false;

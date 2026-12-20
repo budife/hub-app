@@ -1,10 +1,16 @@
 import { Context, Next } from 'hono';
 
+interface RateRule {
+  max: number;
+  windowMs: number;
+  userMax?: number;
+}
+
 // Rate limiting rules — ONLY credential-guessing endpoints.
 // Read endpoints (GET /me) and logout are intentionally NOT limited:
 // the UI calls /me on every page load, so limiting it locks users out
 // of their own UI.
-export const RATE_RULES: Record<string, { max: number; windowMs: number }> = {
+export const RATE_RULES: Record<string, RateRule> = {
   'POST /login': { max: 30, windowMs: 15 * 60 * 1000 },
   'POST /register': { max: 10, windowMs: 60 * 60 * 1000 },
   'POST /refresh': { max: 120, windowMs: 15 * 60 * 1000 },
@@ -12,8 +18,8 @@ export const RATE_RULES: Record<string, { max: number; windowMs: number }> = {
   'POST /forgot-password': { max: 5, windowMs: 15 * 60 * 1000 },
   'POST /reset-password': { max: 5, windowMs: 15 * 60 * 1000 },
   'GET /verify': { max: 60, windowMs: 15 * 60 * 1000 },
-  // Public place search proxy: 30/min per IP.
-  'GET /geo/search': { max: 30, windowMs: 60 * 1000 },
+  // Public place search proxy: 30/min per IP, but 120/min per signed-in user.
+  'GET /geo/search': { max: 30, windowMs: 60 * 1000, userMax: 120 },
   // Posts write endpoints (create/update/delete/to-feed): 5 per 15 min per IP
   'POST /posts': { max: 5, windowMs: 15 * 60 * 1000 },
   'PATCH /posts': { max: 10, windowMs: 15 * 60 * 1000 },
@@ -76,8 +82,11 @@ export class RateLimiter {
     }
 
     const now = Date.now();
-    const bucketKey = this.getBucketKey(this.clientIp(c), routeKey);
+    const user = c.get('user') as { sub?: string } | null | undefined;
+    const identity = user?.sub ? `u:${user.sub}` : `ip:${this.clientIp(c)}`;
+    const bucketKey = `${identity}|${routeKey}`;
     let entry = this.buckets.get(bucketKey);
+    const limit = user?.sub && rule.userMax ? rule.userMax : rule.max;
 
     if (!entry || entry.resetAt <= now) {
       entry = { count: 0, resetAt: now + rule.windowMs };
@@ -85,7 +94,7 @@ export class RateLimiter {
     }
     entry.count += 1;
 
-    if (entry.count > rule.max) {
+    if (entry.count > limit) {
       const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
       c.header('Retry-After', String(retryAfter));
       return c.json(
