@@ -136,8 +136,13 @@ function visiblePost(post: FeedPost): boolean {
   return matchesSearch(post);
 }
 
+function matchesFilter(post: FeedPost): boolean {
+  if (filterMode !== 'feed') return true;
+  return String(post.placeMention ?? '').trim() !== '';
+}
+
 function visibleLocatedPosts(): FeedPost[] {
-  return postsWithCoords.filter(visiblePost);
+  return postsWithCoords.filter((post) => visiblePost(post) && matchesFilter(post));
 }
 
 function visibleTextLocationPosts(): FeedPost[] {
@@ -299,8 +304,13 @@ function focusPost(post: FeedPost): void {
   const coords = getCoords(post);
   if (!coords || !map) return;
   if (isMobile) sidebarOpen = false;
+  const marker = postMarkers[String(post.id)];
+  if (marker && typeof markersLayer?.zoomToShowLayer === 'function') {
+    markersLayer.zoomToShowLayer(marker, () => marker.openPopup());
+    return;
+  }
   map.setView(coords, Math.max(map.getZoom(), 15));
-  postMarkers[String(post.id)]?.openPopup();
+  marker?.openPopup();
 }
 
 async function loadLegacyState(): Promise<boolean> {
@@ -352,6 +362,7 @@ async function initMap(): Promise<void> {
   if (!mounted) return;
 
   L = (await import('leaflet')).default;
+  await import('leaflet.markercluster');
   if (!mounted) return;
 
   map = L.map(mapEl, { zoomControl: false }).setView(MAP_CENTER, MAP_ZOOM);
@@ -359,7 +370,20 @@ async function initMap(): Promise<void> {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
-  markersLayer = L.layerGroup().addTo(map);
+  markersLayer = (L as any)
+    .markerClusterGroup({
+      showCoverageOnHover: false,
+      maxClusterRadius: 44,
+      spiderfyOnMaxZoom: true,
+      zoomToBoundsOnClick: true,
+      iconCreateFunction: (cluster: any) =>
+        L.divIcon({
+          className: 'map-cluster-icon',
+          html: `<span>${cluster.getChildCount()}</span>`,
+          iconSize: [40, 40],
+        }),
+    })
+    .addTo(map);
   L.control.zoom({ position: 'bottomright' }).addTo(map);
 
   mapReady = true;
@@ -854,9 +878,18 @@ onMount(() => {
       top: 0;
       bottom: 0;
       left: 0;
-      width: min(340px, 88vw);
+      width: 100%;
+      max-width: 100%;
+      background: var(--surface-solid);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
       z-index: 1200;
       box-shadow: 0 0 40px rgba(15, 23, 42, 0.25);
+    }
+    .sidebar-head {
+      background: var(--surface-solid);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
     }
   }
 
@@ -1023,6 +1056,22 @@ onMount(() => {
   :global(.leaflet-bottom.leaflet-right .leaflet-control-zoom) {
     margin-right: 16px !important;
     margin-bottom: 16px !important;
+  }
+  :global(.map-cluster-icon) {
+    display: grid;
+    place-items: center;
+    border: 3px solid #fff;
+    border-radius: 50%;
+    background: #2563eb;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+  }
+  :global(.map-cluster-icon span) {
+    display: block;
+    line-height: 1;
   }
   :global(.teardrop-marker) {
     background: transparent;
