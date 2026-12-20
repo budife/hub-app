@@ -33,21 +33,36 @@ type LegacyReview = {
   photos?: string[] | null;
 };
 
-const MAP_CENTER: [number, number] = [-6.2, 106.816];
+type FilterMode = 'all' | 'feed';
+
+const MAP_FILTERS: { key: FilterMode; label: string }[] = [
+  { key: 'all', label: 'Semua' },
+  { key: 'feed', label: 'Dari Feed' },
+];
+
+const MAP_CENTER: [number, number] = [-6.2088, 106.8456];
 const MAP_ZOOM = 12;
 const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 let mapEl: HTMLDivElement;
 let map: any = null;
 let L: any = null;
+let markersLayer: any = null;
 let mapReady = $state(false);
 let postMarkers: Record<string, any> = {};
 let posts = $state<FeedPost[]>([]);
+let postsWithCoords = $derived(posts.filter((post) => getCoords(post) !== null));
+let postsWithoutCoords = $derived(posts.filter((post) => getCoords(post) === null));
+let textLocationPosts = $derived(
+  postsWithoutCoords.filter((post) => String(post.placeMention ?? '').trim() !== ''),
+);
+let lastFitKey = '';
 let postsOffset = 0;
 let postsLoading = $state(false);
 let postsHasMore = $state(false);
 let postsError = $state('');
 let searchQuery = $state('');
+let filterMode = $state<FilterMode>('all');
 let showPosts = $state(true);
 let sidebarOpen = $state(false);
 let isMobile = $state(false);
@@ -93,27 +108,44 @@ function placeLabel(post: FeedPost): string {
   return 'Lokasi postingan';
 }
 
+function parseCoord(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
 function getCoords(post: FeedPost): [number, number] | null {
-  const lat = Number(post.placeLat);
-  const lng = Number(post.placeLng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const lat = parseCoord(post.placeLat);
+  const lng = parseCoord(post.placeLng);
+  if (lat === null || lng === null) return null;
+  if (!(Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0))) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
   return [lat, lng];
 }
 
-function isLocatedPost(post: FeedPost): boolean {
-  return getCoords(post) !== null;
-}
-
-function visiblePost(post: FeedPost): boolean {
-  if (!showPosts) return false;
+function matchesSearch(post: FeedPost): boolean {
   const query = searchQuery.trim().toLowerCase();
   if (!query) return true;
   return [post.content, post.placeMention, post.userName, post.ownerName, placeLabel(post)]
     .some((value) => String(value ?? '').toLowerCase().includes(query));
 }
 
+function visiblePost(post: FeedPost): boolean {
+  if (!showPosts) return false;
+  return matchesSearch(post);
+}
+
+function visibleLocatedPosts(): FeedPost[] {
+  return postsWithCoords.filter(visiblePost);
+}
+
+function visibleTextLocationPosts(): FeedPost[] {
+  return textLocationPosts.filter(matchesSearch);
+}
+
 function visiblePosts(): FeedPost[] {
-  return posts.filter(visiblePost);
+  return visibleLocatedPosts();
 }
 
 function stars(rating: number | null | undefined): string {
@@ -214,7 +246,7 @@ function teardropIcon() {
 }
 
 function addPostMarker(post: FeedPost): void {
-  if (!map || !L) return;
+  if (!map || !L || !markersLayer) return;
   const coords = getCoords(post);
   if (!coords) return;
 
@@ -233,7 +265,7 @@ function addPostMarker(post: FeedPost): void {
       minWidth: 240,
       closeButton: true,
     })
-    .addTo(map);
+    .addTo(markersLayer);
 
   marker.on('popupopen', () => {
     marker.getElement()?.classList.add('active');
@@ -246,12 +278,20 @@ function addPostMarker(post: FeedPost): void {
 }
 
 function renderMarkers(): void {
-  if (!map || !L) return;
-  Object.values(postMarkers).forEach((marker) => marker?.remove());
+  if (!map || !L || !markersLayer) return;
+  markersLayer.clearLayers();
   postMarkers = {};
+  if (!showPosts) return;
+  for (const post of visibleLocatedPosts()) addPostMarker(post);
+}
 
-  for (const post of posts) {
-    if (visiblePost(post)) addPostMarker(post);
+function fitToVisiblePins(): void {
+  if (!map || !L || !showPosts) return;
+  const validCoords = visibleLocatedPosts()
+    .map((post) => getCoords(post))
+    .filter((coords): coords is [number, number] => coords !== null);
+  if (validCoords.length > 0) {
+    map.fitBounds(L.latLngBounds(validCoords), { maxZoom: 15, padding: [48, 48] });
   }
 }
 
@@ -284,9 +324,8 @@ async function loadPosts(append = false): Promise<void> {
   try {
     const json = await feed.list(100, postsOffset);
     const list: FeedPost[] = json.posts ?? json.data ?? [];
-    const located = list.filter(isLocatedPost);
 
-    posts = append ? [...posts, ...located] : located;
+    posts = append ? [...posts, ...list] : list;
     postsOffset += list.length;
 
     const total = json.pagination?.count ?? json.total ?? null;
@@ -320,25 +359,32 @@ async function initMap(): Promise<void> {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
+  markersLayer = L.layerGroup().addTo(map);
   L.control.zoom({ position: 'bottomright' }).addTo(map);
 
   mapReady = true;
   window.setTimeout(() => map?.invalidateSize(), 0);
+  window.setTimeout(() => map?.invalidateSize(), 250);
   await loadPosts();
 }
 
 $effect(() => {
   if (!mapReady) return;
-  searchQuery;
-  showPosts;
-  posts;
+  const visibleIds = visibleLocatedPosts()
+    .map((post) => String(post.id))
+    .join(',');
+  const fitKey = `${filterMode}|${showPosts}|${searchQuery}|${visibleIds}`;
   renderMarkers();
+  if (fitKey !== lastFitKey) {
+    lastFitKey = fitKey;
+    fitToVisiblePins();
+  }
 });
 
 $effect(() => {
-  sidebarOpen;
   if (!mapReady) return;
-  const timer = window.setTimeout(() => map?.invalidateSize(), 300);
+  sidebarOpen;
+  const timer = window.setTimeout(() => map?.invalidateSize(), 320);
   return () => window.clearTimeout(timer);
 });
 
@@ -363,6 +409,7 @@ onMount(() => {
     mapReady = false;
     map?.remove();
     map = null;
+    markersLayer = null;
     postMarkers = {};
   };
 });
@@ -396,6 +443,14 @@ onMount(() => {
           <span class="track" aria-hidden="true"><span class="thumb"></span></span>
           <span class="switch-label">Postingan berlokasi</span>
         </label>
+        {#if postsWithoutCoords.length > 0}
+          <div class="coords-info">
+            <span class="coords-badge">{postsWithoutCoords.length} tanpa koordinat</span>
+            <span>
+              {#if textLocationPosts.length > 0}{textLocationPosts.length} hanya teks lokasi · {/if}tidak tampil di peta
+            </span>
+          </div>
+        {/if}
       </div>
     </div>
 
@@ -419,7 +474,7 @@ onMount(() => {
             <h3>Memuat postingan</h3>
             <p>Mengambil postingan berlokasi dari Feed...</p>
           </div>
-        {:else if posts.length === 0}
+        {:else if postsWithCoords.length === 0}
           <div class="empty">
             <div class="empty-icon">📍</div>
             <h3>Belum ada postingan berlokasi</h3>
@@ -447,11 +502,28 @@ onMount(() => {
             </button>
           {/each}
         {/if}
+
+        {#if visibleTextLocationPosts().length > 0}
+          <details class="noloc-details">
+            <summary>{visibleTextLocationPosts().length} lokasi hanya teks</summary>
+            <div class="noloc-list">
+              {#each visibleTextLocationPosts() as post}
+                <a class="noloc-item" href={`/post/${post.id}`}>
+                  <span class="noloc-main">
+                    <strong>{placeLabel(post)}</strong>
+                    <small>{post.content || 'Tanpa caption.'}</small>
+                  </span>
+                  <span class="noloc-tag">Tanpa koordinat</span>
+                </a>
+              {/each}
+            </div>
+          </details>
+        {/if}
       </div>
     </div>
 
     <div class="sidebar-foot">
-      <span class="count">{visiblePosts().length} dari {posts.length} postingan</span>
+      <span class="count">{visiblePosts().length} dari {postsWithCoords.length} pin berlokasi</span>
       {#if postsHasMore}
         <button class="ghost-btn load-more" onclick={() => loadPosts(true)} disabled={postsLoading}>
           {postsLoading ? 'Memuat…' : 'Muat lebih lanjut'}
@@ -468,6 +540,18 @@ onMount(() => {
         {#if searchQuery}
           <button type="button" class="search-clear" onclick={() => (searchQuery = '')} aria-label="Bersihkan pencarian">×</button>
         {/if}
+      </div>
+      <div class="map-filters" role="group" aria-label="Filter pin">
+        {#each MAP_FILTERS as filter}
+          <button
+            type="button"
+            class:active={filterMode === filter.key}
+            aria-pressed={filterMode === filter.key}
+            onclick={() => (filterMode = filter.key)}
+          >
+            {filter.label}
+          </button>
+        {/each}
       </div>
     </div>
     {#if !sidebarOpen}
@@ -619,6 +703,31 @@ onMount(() => {
     font-size: 11.5px;
     color: var(--text-muted);
   }
+  .coords-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin-top: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.35;
+  }
+  .coords-badge {
+    flex: 0 0 auto;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .coords-info > span:last-child {
+    flex: 1 1 160px;
+  }
   .sidebar-foot {
     flex-shrink: 0;
     padding: 12px 20px;
@@ -749,16 +858,6 @@ onMount(() => {
       z-index: 1200;
       box-shadow: 0 0 40px rgba(15, 23, 42, 0.25);
     }
-    .map-tools {
-      top: 72px;
-      right: 12px;
-      left: 12px;
-      width: auto;
-    }
-    .toggle-btn {
-      top: 12px;
-      left: 12px;
-    }
   }
 
   /* Map search & filters */
@@ -772,6 +871,18 @@ onMount(() => {
   }
   .map-tools > * {
     pointer-events: auto;
+  }
+  @media (max-width: 768px) {
+    .map-tools {
+      top: 72px;
+      right: 12px;
+      left: 12px;
+      width: auto;
+    }
+    .toggle-btn {
+      top: 12px;
+      left: 12px;
+    }
   }
   .map-search {
     display: flex;
@@ -822,6 +933,96 @@ onMount(() => {
   .search-clear:hover {
     background: var(--accent-bg);
     color: var(--accent);
+  }
+  .map-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .map-filters button {
+    flex: 0 0 auto;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.94);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .map-filters button:hover {
+    background: var(--accent-bg);
+    color: var(--accent);
+  }
+  .map-filters button.active {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+  .noloc-details {
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.7);
+    font-size: 11.5px;
+  }
+  .noloc-details summary {
+    padding: 8px 12px;
+    color: var(--text-muted);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .noloc-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 10px 10px;
+  }
+  .noloc-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .noloc-item:hover {
+    border-color: var(--border-strong);
+  }
+  .noloc-main {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .noloc-main strong {
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .noloc-main small {
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .noloc-tag {
+    flex: 0 0 auto;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: #fef3c7;
+    color: #92400e;
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  :global(.leaflet-bottom.leaflet-right .leaflet-control-zoom) {
+    margin-right: 16px !important;
+    margin-bottom: 16px !important;
   }
   :global(.teardrop-marker) {
     background: transparent;
