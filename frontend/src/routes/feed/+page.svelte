@@ -7,6 +7,7 @@
   import { feed } from '#lib/api';
   import { onRealtime } from '#lib/realtime';
   import { onMount } from 'svelte';
+  import { ensureAuth } from '../../lib/auth';
   import { goto } from '$app/navigation';
   import { userStore } from '#lib/auth';
 
@@ -142,6 +143,8 @@
   }
 
   async function loadSidebar() {
+    const user = await ensureAuth();
+    if (!user) return;
     try {
       const [postsRes, feedRes] = await Promise.all([
         fetch('/api/posts?upcoming=1&limit=5'),

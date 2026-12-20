@@ -1,12 +1,12 @@
 # Hub App
 
-Personal social hub — feed, calendar, timeline, review, journey map, scrap book, collection, profile.
+Personal social hub — feed, calendar, timeline, map, scrap book, collection, profile.
 
 ## Fitur
 
 - **Feed** — post foto/teks, reaksi, balasan, mention
-- **Calendar / Review / Timeline** — jadwal dan arsip kegiatan
-- **Journey** — peta tempat yang dikunjungi
+- **Calendar / Timeline** — jadwal dan arsip kegiatan
+- **Map** — peta yang diisi otomatis oleh postingan berlokasi di Feed
 - **Scrap Book Digital** — koleksi stamp per negara
 - **Collection** — daftar tautan eksternal
 - **Profil publik** — `/<username>`, status relationship, warna cover
@@ -27,7 +27,7 @@ api/                       # Backend API (Hono + Drizzle)
   src/db/schema/           # Drizzle table definitions
   drizzle/                 # Generated SQL migrations
 frontend/                  # SvelteKit app
-  src/routes/              # feed, calendar, timeline, review, map, scrap-book, collection, settings, admin
+  src/routes/              # feed, calendar, timeline, map, scrap-book, collection, settings, admin
   static/assets/           # Served CSS
 docs/                      # Design notes
 docker-compose.dev.yml     # Dev: postgres + api + web

@@ -1,3 +1,5 @@
+declare const process: { env: Record<string, string | undefined> };
+
 const API_BASE = process.env.API_BASE_URL || 'http://hub-api:3001';
 
 export const handle = async ({ event, resolve }: any) => {

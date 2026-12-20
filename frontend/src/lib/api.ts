@@ -69,6 +69,8 @@ export const feed = {
     photos?: string[];
     placeId?: string | null;
     placeMention?: string | null;
+    placeLat?: number | null;
+    placeLng?: number | null;
     trackToCalendar?: boolean;
   }) => api('/api/feed', { method: 'POST', body: JSON.stringify(body) }),
   update: (id: string, body: any) => api(`/api/feed/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),

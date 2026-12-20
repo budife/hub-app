@@ -30,6 +30,19 @@ function emit(event: string, data: any) {
   });
 }
 
+async function checkRealtimeSession(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/realtime', {
+      headers: { Accept: 'text/event-stream' },
+      signal: AbortSignal.timeout(1500),
+    });
+    return res.status !== 401;
+  } catch {
+    // Network/timeout: not proof that the session is invalid.
+    return true;
+  }
+}
+
 export async function startRealtime() {
   if (es || typeof EventSource === 'undefined') return;
 
@@ -55,6 +68,14 @@ export async function startRealtime() {
     // deciding whether to retry. A 401 must stop reconnecting immediately.
     const user = await ensureAuth();
     if (!user) {
+      stopRealtime();
+      handleUnauthorized();
+      return;
+    }
+
+    // EventSource does not expose the HTTP status; probe once so a 401 on
+    // /api/realtime stops reconnecting instead of retrying in a loop.
+    if (!(await checkRealtimeSession())) {
       stopRealtime();
       handleUnauthorized();
       return;

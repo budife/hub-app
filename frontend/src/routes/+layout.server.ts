@@ -6,10 +6,10 @@ const publicRoutes = ['/', '/login', '/register', '/forgot-password', '/reset-pa
 
 // Halaman auth memakai layout guest (tanpa navbar, full-bleed).
 const authPages = ['/login', '/register', '/forgot-password', '/reset-password', '/landing'];
-const fullscreenRoutes = ['/calendar', '/timeline', '/review', '/map', '/profile'];
+const fullscreenRoutes = ['/calendar', '/timeline', '/map', '/profile'];
 const staticTopLevel = [
   'login', 'register', 'feed', 'profile', 'settings', 'calendar', 'timeline',
-  'review', 'map', 'scrap-book', 'collection', 'forgot-password',
+  'map', 'review', 'scrap-book', 'collection', 'forgot-password',
   'reset-password', 'invite', 'pending', 'admin', 'api', 'landing',
 ];
 
@@ -57,8 +57,8 @@ export const load: LayoutServerLoad = async (event) => {
     redirect(302, '/pending');
   }
 
-  // Every route except public auth/landing is protected: /feed, /review,
-  // /map, /settings, /pending and /<username> included.
+  // Every route except public auth/landing is protected: /feed, /map, /settings,
+  // /pending and /<username> included.
   if (!user && !blockedMessage && !isPublic(url.pathname)) {
     redirect(302, `/login?redirect=${encodeURIComponent(url.pathname + url.search)}`);
   }

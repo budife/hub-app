@@ -10,7 +10,7 @@
   // Dummy data dulu. Nanti kamu kasih link — tinggal tambah di sini
   // (name, description, href, type, year).
   const items: CollectionItem[] = [
-    { name: 'hub-app', description: 'Personal social hub — feed, calendar, timeline, review, map, scrap book, collection', href: 'https://hub.budd.my.id/', type: 'Web App', year: 2026 },
+    { name: 'hub-app', description: 'Personal social hub — feed, calendar, timeline, map, scrap book, collection', href: 'https://hub.budd.my.id/', type: 'Web App', year: 2026 },
     { name: 'reqord', description: 'Request & campaign tracker with Google Drive scan + Supabase sync', href: 'https://reqord.budd.my.id/', type: 'Web App', year: 2026 },
     { name: 'easy-absen', description: 'Attendance sheet with SheetJS + localStorage, no backend', href: 'https://easy-absen.budd.my.id/', type: 'Static App', year: 2026 },
     { name: 'mkt-toolkit', description: 'Marketing toolkit — GitHub-only repo, no VPS deploy', href: 'https://github.com/budife/mkt-toolkit', type: 'Repo', year: 2026 },

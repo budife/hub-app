@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { PageData } from './$types';
   import PageContainer from '#lib/components/PageContainer.svelte';
   import FeedPostForm from '#lib/components/FeedPostForm.svelte';
   import FeedPost from '#lib/components/FeedPost.svelte';
@@ -7,7 +6,7 @@
   import { onRealtime } from '#lib/realtime';
   import { onMount } from 'svelte';
 
-  let { data }: { data: PageData } = $props();
+  let { data }: { data: any } = $props();
 
   let posts = $state(data.posts || []);
   let reactions = $state(data.reactions || {});

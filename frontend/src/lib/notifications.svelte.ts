@@ -3,7 +3,16 @@ import { api } from './api';
 
 export type NotificationItem = {
   id: string;
-  type: 'post' | 'reply' | 'mention' | 'like';
+  type:
+    | 'post'
+    | 'reply'
+    | 'mention'
+    | 'like'
+    | 'relationship_request'
+    | 'relationship_accepted'
+    | 'relationship_rejected'
+    | 'relationship_cancelled'
+    | 'relationship_ended';
   postId: string | null;
   replyId: string | null;
   read: boolean;

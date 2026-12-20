@@ -77,7 +77,6 @@
   let lbReplies = $state<Reply[]>([]);
   let lbLoading = $state(false);
   let lbError = $state('');
-  const currentReplies = $derived(lightbox ? lbReplies : replies);
   let showReplies = $state(false);
   let replyPhotos = $state<string[]>([]);
   let uploadingReply = $state(false);
@@ -288,6 +287,7 @@
     isReply?: boolean;
   }
   let lightbox = $state<LightboxState | null>(null);
+  const currentReplies = $derived(lightbox ? lbReplies : replies);
 
   function openLightbox(state: LightboxState) {
     lightbox = state;
