@@ -33,6 +33,15 @@ type LegacyReview = {
   photos?: string[] | null;
 };
 
+type PostMarker = {
+  marker: any;
+  post: FeedPost;
+  popupState: {
+    showPhotos: boolean;
+    photoIndex: number;
+  };
+};
+
 type FilterMode = 'all' | 'feed';
 
 const MAP_FILTERS: { key: FilterMode; label: string }[] = [
@@ -49,7 +58,7 @@ let map: any = null;
 let L: any = null;
 let markersLayer: any = null;
 let mapReady = $state(false);
-let postMarkers: Record<string, any> = {};
+let postMarkers = $state<Record<string, PostMarker>>({});
 let posts = $state<FeedPost[]>([]);
 let postsWithCoords = $derived(posts.filter((post) => getCoords(post) !== null));
 let postsWithoutCoords = $derived(posts.filter((post) => getCoords(post) === null));
@@ -115,6 +124,11 @@ function placeTooltip(post: FeedPost): string {
 
 function postPhoto(post: FeedPost): string {
   return String(post.photos?.[0] ?? '').trim();
+}
+
+function hasPhotos(post: FeedPost): boolean {
+  const raw = post.photos;
+  return Array.isArray(raw) && raw.length > 0 && !!String(raw[0] ?? '').trim();
 }
 
 function parseCoord(value: unknown): number | null {
@@ -189,8 +203,7 @@ function legacyReviewsForPost(post: FeedPost): LegacyReview[] {
     .sort((a, b) => String(b.visitDate ?? '').localeCompare(String(a.visitDate ?? '')));
 }
 
-function postPopupHTML(post: FeedPost): string {
-  const photo = postPhoto(post);
+function postPopupHTML(post: FeedPost, s: { showPhotos: boolean; photoIndex: number }): string {
   const mention = String(post.placeMention ?? '').replace(/^@/, '').trim();
   const content = String(post.content ?? '').trim();
   const author = post.userName || post.ownerName || 'Anonim';
@@ -216,11 +229,22 @@ function postPopupHTML(post: FeedPost): string {
       </div>`
     : '';
 
+  const sliderHTML =
+    hasPhotos(post) && s.showPhotos
+      ? `<div class="popup-photos">
+          ${(post.photos?.length ?? 0) > 1 ? `<button class="js-photo-prev photo-nav" type="button" aria-label="Foto sebelumnya">&larr;</button>` : ''}
+          <img src="${esc(post.photos?.[s.photoIndex] ?? '')}" alt="" class="photo-active" />
+          ${(post.photos?.length ?? 0) > 1 ? `<button class="js-photo-next photo-nav" type="button" aria-label="Foto berikutnya">&rarr;</button>` : ''}
+          <div class="popup-photos-bar">
+            <span>${s.photoIndex + 1} / ${post.photos?.length ?? 0}</span>
+            <button class="js-photo-hide" type="button">Sembunyikan foto</button>
+          </div>
+        </div>`
+      : '';
+
   return `
     <div class="popup-card">
-      ${photo
-        ? `<div class="popup-photo"><img src="${esc(photo)}" alt="${esc(content.slice(0, 80)) || 'Foto postingan'}" loading="lazy" decoding="async" /></div>`
-        : ''}
+      ${sliderHTML}
       <div class="popup-body">
         <div class="popup-head">
           <span class="popup-avatar">${avatar ? `<img src="${esc(avatar)}" alt="" />` : esc(ownerInitials(author))}</span>
@@ -233,6 +257,9 @@ function postPopupHTML(post: FeedPost): string {
           <span class="popup-badge">📍 @${esc(mention)}</span>
         </div>` : ''}
         <p class="popup-text">${esc(content) || 'Belum ada isi.'}</p>
+        ${hasPhotos(post) && !s.showPhotos ? `<div class="popup-photos-toggle">
+          <button class="js-photo-show" type="button">Lihat foto (${post.photos?.length ?? 0})</button>
+        </div>` : ''}
         ${legacyBlock}
         <a class="popup-action" href="/post/${encodeURIComponent(String(post.id))}">Buka post</a>
       </div>
@@ -269,11 +296,21 @@ function teardropIcon(hasPhoto: boolean) {
   });
 }
 
+function renderMarkers(): void {
+  if (!map || !L || !markersLayer) return;
+  map.closePopup();
+  markersLayer.clearLayers();
+  postMarkers = {};
+  if (!showPosts) return;
+  for (const post of visibleLocatedPosts()) addPostMarker(post);
+}
+
 function addPostMarker(post: FeedPost): void {
   if (!map || !L || !markersLayer) return;
   const coords = getCoords(post);
   if (!coords) return;
 
+  const popupState = { showPhotos: false, photoIndex: 0 };
   const marker = L.marker(coords, {
     icon: teardropIcon(Boolean(postPhoto(post))),
     title: placeTooltip(post),
@@ -284,30 +321,79 @@ function addPostMarker(post: FeedPost): void {
       offset: [0, -44],
       className: 'teardrop-tooltip',
     })
-    .bindPopup(() => postPopupHTML(post), {
+    .bindPopup(() => postPopupHTML(post, popupState), {
       maxWidth: 320,
       minWidth: 240,
       closeButton: true,
     })
     .addTo(markersLayer);
 
+  const m: PostMarker = { marker, post, popupState };
+  postMarkers[String(post.id)] = m;
+
   marker.on('popupopen', () => {
+    m.popupState.showPhotos = false;
+    m.popupState.photoIndex = 0;
+    marker.getPopup()?.setContent(postPopupHTML(post, popupState));
+    attachPopupControls(m);
     marker.getElement()?.classList.add('active');
   });
   marker.on('popupclose', () => {
+    m.popupState.showPhotos = false;
+    m.popupState.photoIndex = 0;
     marker.getElement()?.classList.remove('active');
   });
-
-  postMarkers[String(post.id)] = marker;
 }
 
-function renderMarkers(): void {
-  if (!map || !L || !markersLayer) return;
-  map.closePopup();
-  markersLayer.clearLayers();
-  postMarkers = {};
-  if (!showPosts) return;
-  for (const post of visibleLocatedPosts()) addPostMarker(post);
+function attachPopupControls(m: PostMarker): void {
+  const el = m.marker.getPopup()?.getElement() as HTMLElement | undefined;
+  if (!el) return;
+
+  el.querySelector<HTMLButtonElement>('.js-photo-show')?.addEventListener('click', () => {
+    m.popupState.showPhotos = true;
+    m.popupState.photoIndex = 0;
+    refreshPopup(m);
+  });
+  el.querySelector<HTMLButtonElement>('.js-photo-hide')?.addEventListener('click', () => {
+    m.popupState.showPhotos = false;
+    m.popupState.photoIndex = 0;
+    refreshPopup(m);
+  });
+  el.querySelector<HTMLButtonElement>('.js-photo-prev')?.addEventListener('click', () => {
+    const len = m.post.photos?.length ?? 0;
+    if (len > 1) m.popupState.photoIndex = (m.popupState.photoIndex - 1 + len) % len;
+    refreshPopup(m);
+  });
+  el.querySelector<HTMLButtonElement>('.js-photo-next')?.addEventListener('click', () => {
+    const len = m.post.photos?.length ?? 0;
+    if (len > 1) m.popupState.photoIndex = (m.popupState.photoIndex + 1) % len;
+    refreshPopup(m);
+  });
+}
+
+function refreshPopup(m: PostMarker): void {
+  const popup = m.marker.getPopup();
+  if (!popup) return;
+  popup.setContent(postPopupHTML(m.post, m.popupState));
+  attachPopupControls(m);
+}
+
+function focusPost(post: FeedPost): void {
+  const coords = getCoords(post);
+  if (!coords || !map) return;
+  if (isMobile) sidebarOpen = false;
+
+  const m = postMarkers[String(post.id)];
+  if (m) {
+    m.popupState.showPhotos = false;
+    m.popupState.photoIndex = 0;
+  }
+  if (m && typeof markersLayer?.zoomToShowLayer === 'function') {
+    markersLayer.zoomToShowLayer(m.marker, () => m.marker.openPopup());
+    return;
+  }
+  map.setView(coords, Math.max(map.getZoom(), 15));
+  m?.marker?.openPopup();
 }
 
 function fitToVisiblePins(): void {
@@ -318,19 +404,6 @@ function fitToVisiblePins(): void {
   if (validCoords.length > 0) {
     map.fitBounds(L.latLngBounds(validCoords), { maxZoom: 15, padding: [48, 48] });
   }
-}
-
-function focusPost(post: FeedPost): void {
-  const coords = getCoords(post);
-  if (!coords || !map) return;
-  if (isMobile) sidebarOpen = false;
-  const marker = postMarkers[String(post.id)];
-  if (marker && typeof markersLayer?.zoomToShowLayer === 'function') {
-    markersLayer.zoomToShowLayer(marker, () => marker.openPopup());
-    return;
-  }
-  map.setView(coords, Math.max(map.getZoom(), 15));
-  marker?.openPopup();
 }
 
 async function loadLegacyState(): Promise<boolean> {
@@ -1180,23 +1253,6 @@ onMount(() => {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
-  .feed-pin-thumb {
-    flex: 0 0 54px;
-    width: 54px;
-    height: 54px;
-    border-radius: 8px;
-    background: var(--accent-bg);
-    display: grid;
-    place-items: center;
-    overflow: hidden;
-    font-size: 20px;
-  }
-  .feed-pin-thumb img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
   .feed-pin-main {
     min-width: 0;
     display: flex;
@@ -1347,18 +1403,80 @@ onMount(() => {
     box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
     white-space: nowrap;
   }
-  :global(.popup-photo) {
+  :global(.popup-photos) {
+    position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
     overflow: hidden;
     display: block;
     background: var(--bg);
   }
-  :global(.popup-photo img) {
+  :global(.popup-photos .photo-active) {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+  :global(.popup-photos .photo-nav) {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    border: 0;
+    background: rgba(15, 23, 42, 0.55);
+    color: #fff;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  :global(.popup-photos .js-photo-prev) {
+    left: 8px;
+  }
+  :global(.popup-photos .js-photo-next) {
+    right: 8px;
+  }
+  :global(.popup-photos-bar) {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 18px 8px 6px;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    background: linear-gradient(transparent, rgba(15, 23, 42, 0.72));
+  }
+  :global(.popup-photos-bar button) {
+    border: 0;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #0f172a;
+    background: rgba(255, 255, 255, 0.92);
+    cursor: pointer;
+  }
+  :global(.popup-photos-toggle) {
+    margin: 0 0 10px;
+  }
+  :global(.popup-photos-toggle button) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #2563eb;
+    background: #eff6ff;
+    cursor: pointer;
   }
   :global(.popup-body) {
     padding: 14px;
