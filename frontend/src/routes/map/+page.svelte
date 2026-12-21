@@ -528,6 +528,19 @@ $effect(() => {
   return () => window.clearTimeout(timer);
 });
 
+function destroyMap(): void {
+  if (!map) return;
+  // Leaflet finishes an animated zoom/pan on a 250ms timer that outlives
+  // remove(); remove() deletes _mapPane, so that callback would then throw in
+  // _getMapPanePos. Neutralize _move on this instance before removing it.
+  map._move = () => {};
+  map._animatingZoom = false;
+  map.remove();
+  map = null;
+  markersLayer = null;
+  postMarkers = {};
+}
+
 onMount(() => {
   mounted = true;
 
@@ -547,10 +560,7 @@ onMount(() => {
     mounted = false;
     media.removeEventListener('change', onMediaChange);
     mapReady = false;
-    map?.remove();
-    map = null;
-    markersLayer = null;
-    postMarkers = {};
+    destroyMap();
   };
 });
 </script>
