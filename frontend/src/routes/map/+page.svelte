@@ -108,6 +108,15 @@ function placeLabel(post: FeedPost): string {
   return 'Lokasi postingan';
 }
 
+function placeTooltip(post: FeedPost): string {
+  const mention = String(post.placeMention ?? '').replace(/^@+/, '').trim();
+  return mention ? `@${mention}` : placeLabel(post);
+}
+
+function postPhoto(post: FeedPost): string {
+  return String(post.photos?.[0] ?? '').trim();
+}
+
 function parseCoord(value: unknown): number | null {
   if (value === null || value === undefined) return null;
   if (typeof value === 'string' && value.trim() === '') return null;
@@ -181,7 +190,7 @@ function legacyReviewsForPost(post: FeedPost): LegacyReview[] {
 }
 
 function postPopupHTML(post: FeedPost): string {
-  const photo = post.photos?.[0] ?? '';
+  const photo = postPhoto(post);
   const mention = String(post.placeMention ?? '').replace(/^@/, '').trim();
   const content = String(post.content ?? '').trim();
   const author = post.userName || post.ownerName || 'Anonim';
@@ -210,8 +219,8 @@ function postPopupHTML(post: FeedPost): string {
   return `
     <div class="popup-card">
       ${photo
-        ? `<div class="popup-photo"><img src="${esc(photo)}" alt="${esc(content.slice(0, 80)) || 'Foto postingan'}" /></div>`
-        : `<div class="popup-photo popup-photo-empty">📷</div>`}
+        ? `<div class="popup-photo"><img src="${esc(photo)}" alt="${esc(content.slice(0, 80)) || 'Foto postingan'}" loading="lazy" decoding="async" /></div>`
+        : ''}
       <div class="popup-body">
         <div class="popup-head">
           <span class="popup-avatar">${avatar ? `<img src="${esc(avatar)}" alt="" />` : esc(ownerInitials(author))}</span>
@@ -220,9 +229,9 @@ function postPopupHTML(post: FeedPost): string {
             <div class="popup-sub">${esc(formatDate(post.createdAt))}</div>
           </div>
         </div>
-        <div class="popup-meta">
-          ${mention ? `<span class="popup-badge">📍 @${esc(mention)}</span>` : ''}
-        </div>
+        ${mention ? `<div class="popup-meta">
+          <span class="popup-badge">📍 @${esc(mention)}</span>
+        </div>` : ''}
         <p class="popup-text">${esc(content) || 'Belum ada isi.'}</p>
         ${legacyBlock}
         <a class="popup-action" href="/post/${encodeURIComponent(String(post.id))}">Buka post</a>
@@ -231,22 +240,32 @@ function postPopupHTML(post: FeedPost): string {
   `;
 }
 
-function teardropIconHTML(): string {
+function teardropIconHTML(hasPhoto: boolean): string {
+  const glyph = hasPhoto
+    ? `<g fill="#fff">
+        <path d="M12.2 15.4h2.2l1-1.4h3.2l1 1.4h2.2a2 2 0 0 1 2 2v4.2a2 2 0 0 1-2 2h-9.6a2 2 0 0 1-2-2v-4.2a2 2 0 0 1 2-2z"/>
+        <circle cx="17" cy="19.2" r="2.3" fill="#2563EB"/>
+      </g>`
+    : `<g fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="11.7" y="13.7" width="10.6" height="10.6" rx="1.6"/>
+        <path d="M14.3 17.1h5.4M14.3 20.3h3.8"/>
+      </g>`;
+
   return `
     <svg class="teardrop" viewBox="0 0 34 42" width="34" height="42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <path d="M17 1.5C8.2 1.5 1 8.7 1 17.5 1 28.2 17 40.5 17 40.5S33 28.2 33 17.5C33 8.7 25.8 1.5 17 1.5z" fill="#2563EB" stroke="#fff" stroke-width="1.6"/>
-      <path d="M13.5 17.2a2.2 2.2 0 100-4.4 2.2 2.2 0 000 4.4zm5.8-4.4h-1.4l-1.1-1.4h-4.6l-1.1 1.4H9.7a2.2 2.2 0 00-2.2 2.2v3.6a2.2 2.2 0 002.2 2.2h9.6a2.2 2.2 0 002.2-2.2v-3.6a2.2 2.2 0 00-2.2-2.2z" fill="#fff"/>
+      ${glyph}
     </svg>
   `;
 }
 
-function teardropIcon() {
+function teardropIcon(hasPhoto: boolean) {
   return L.divIcon({
     className: 'teardrop-marker',
-    html: teardropIconHTML(),
+    html: teardropIconHTML(hasPhoto),
     iconSize: [34, 42],
     iconAnchor: [17, 42],
-    popupAnchor: [0, -40],
+    popupAnchor: [0, -38],
   });
 }
 
@@ -256,16 +275,16 @@ function addPostMarker(post: FeedPost): void {
   if (!coords) return;
 
   const marker = L.marker(coords, {
-    icon: teardropIcon(),
-    title: placeLabel(post),
+    icon: teardropIcon(Boolean(postPhoto(post))),
+    title: placeTooltip(post),
     riseOnHover: true,
   })
-    .bindTooltip(placeLabel(post), {
+    .bindTooltip(placeTooltip(post), {
       direction: 'top',
       offset: [0, -44],
       className: 'teardrop-tooltip',
     })
-    .bindPopup(postPopupHTML(post), {
+    .bindPopup(() => postPopupHTML(post), {
       maxWidth: 320,
       minWidth: 240,
       closeButton: true,
@@ -284,6 +303,7 @@ function addPostMarker(post: FeedPost): void {
 
 function renderMarkers(): void {
   if (!map || !L || !markersLayer) return;
+  map.closePopup();
   markersLayer.clearLayers();
   postMarkers = {};
   if (!showPosts) return;
@@ -513,9 +533,6 @@ onMount(() => {
         {:else}
           {#each visiblePosts() as post}
             <button type="button" class="feed-pin-item" onclick={() => focusPost(post)}>
-              <span class="feed-pin-thumb">
-                {#if post.photos?.[0]}<img src={post.photos[0]} alt="" />{:else}📍{/if}
-              </span>
               <span class="feed-pin-main">
                 <span class="feed-pin-top">
                   <strong>{placeLabel(post)}</strong>
@@ -1082,6 +1099,7 @@ onMount(() => {
     width: 34px;
     height: 42px;
     transform-origin: 50% 100%;
+    filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.18));
     transition: transform 0.15s ease, filter 0.15s ease;
   }
   :global(.teardrop-marker:hover) {
@@ -1296,11 +1314,18 @@ onMount(() => {
   /* Leaflet popup card */
   :global(.leaflet-popup-content-wrapper) {
     padding: 0;
+    border: 0;
     border-radius: 16px;
-    overflow: hidden;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
   }
   :global(.leaflet-popup-content) {
     margin: 0;
+  }
+  :global(.leaflet-popup-tip) {
+    background: #fff;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
   }
   :global(.popup-card) {
     width: 268px;
@@ -1325,15 +1350,15 @@ onMount(() => {
   :global(.popup-photo) {
     width: 100%;
     aspect-ratio: 16 / 9;
-    object-fit: cover;
+    overflow: hidden;
     display: block;
     background: var(--bg);
   }
-  :global(.popup-photo-empty) {
-    display: grid;
-    place-items: center;
-    font-size: 28px;
-    color: var(--text-muted);
+  :global(.popup-photo img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
   :global(.popup-body) {
     padding: 14px;
