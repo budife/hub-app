@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { onMount, untrack } from 'svelte';
 import { goto } from '$app/navigation';
 import { ensureAuth } from '../../lib/auth';
 import { api, feed } from '../../lib/api';
@@ -58,7 +58,9 @@ let map: any = null;
 let L: any = null;
 let markersLayer: any = null;
 let mapReady = $state(false);
-let postMarkers = $state<Record<string, PostMarker>>({});
+// Non-reactive on purpose: cleared/repopulated inside the marker render $effect.
+let postMarkers: Record<string, PostMarker> = {};
+let activePostId: string | null = null;
 let posts = $state<FeedPost[]>([]);
 let postsWithCoords = $derived(posts.filter((post) => getCoords(post) !== null));
 let postsWithoutCoords = $derived(posts.filter((post) => getCoords(post) === null));
@@ -296,6 +298,18 @@ function teardropIcon(hasPhoto: boolean) {
   });
 }
 
+function resetPopupState(m: PostMarker): void {
+  m.popupState.showPhotos = false;
+  m.popupState.photoIndex = 0;
+}
+
+function selectPostMarker(m: PostMarker): void {
+  const nextId = String(m.post.id);
+  if (activePostId === nextId) return;
+  activePostId = nextId;
+  resetPopupState(m);
+}
+
 function renderMarkers(): void {
   if (!map || !L || !markersLayer) return;
   map.closePopup();
@@ -315,7 +329,22 @@ function addPostMarker(post: FeedPost): void {
     icon: teardropIcon(Boolean(postPhoto(post))),
     title: placeTooltip(post),
     riseOnHover: true,
-  })
+  });
+  const m: PostMarker = { marker, post, popupState };
+  postMarkers[String(post.id)] = m;
+
+  marker.on('click', () => selectPostMarker(m));
+  marker.on('popupopen', () => {
+    attachPopupControls(m);
+    marker.getElement()?.classList.add('active');
+  });
+  marker.on('popupclose', () => {
+    resetPopupState(m);
+    if (activePostId === String(post.id)) activePostId = null;
+    marker.getElement()?.classList.remove('active');
+  });
+
+  marker
     .bindTooltip(placeTooltip(post), {
       direction: 'top',
       offset: [0, -44],
@@ -327,44 +356,37 @@ function addPostMarker(post: FeedPost): void {
       closeButton: true,
     })
     .addTo(markersLayer);
-
-  const m: PostMarker = { marker, post, popupState };
-  postMarkers[String(post.id)] = m;
-
-  marker.on('popupopen', () => {
-    m.popupState.showPhotos = false;
-    m.popupState.photoIndex = 0;
-    marker.getPopup()?.setContent(postPopupHTML(post, popupState));
-    attachPopupControls(m);
-    marker.getElement()?.classList.add('active');
-  });
-  marker.on('popupclose', () => {
-    m.popupState.showPhotos = false;
-    m.popupState.photoIndex = 0;
-    marker.getElement()?.classList.remove('active');
-  });
 }
 
 function attachPopupControls(m: PostMarker): void {
   const el = m.marker.getPopup()?.getElement() as HTMLElement | undefined;
   if (!el) return;
 
-  el.querySelector<HTMLButtonElement>('.js-photo-show')?.addEventListener('click', () => {
+  const bindClick = (selector: string, handler: () => void): void => {
+    el.querySelector<HTMLButtonElement>(selector)?.addEventListener('click', (event) => {
+      // setContent() replaces the clicked button mid-dispatch; without stopping the
+      // bubble Leaflet treats the detached target as a map click and closes the popup.
+      event.stopPropagation();
+      handler();
+    });
+  };
+
+  bindClick('.js-photo-show', () => {
     m.popupState.showPhotos = true;
     m.popupState.photoIndex = 0;
     refreshPopup(m);
   });
-  el.querySelector<HTMLButtonElement>('.js-photo-hide')?.addEventListener('click', () => {
+  bindClick('.js-photo-hide', () => {
     m.popupState.showPhotos = false;
     m.popupState.photoIndex = 0;
     refreshPopup(m);
   });
-  el.querySelector<HTMLButtonElement>('.js-photo-prev')?.addEventListener('click', () => {
+  bindClick('.js-photo-prev', () => {
     const len = m.post.photos?.length ?? 0;
     if (len > 1) m.popupState.photoIndex = (m.popupState.photoIndex - 1 + len) % len;
     refreshPopup(m);
   });
-  el.querySelector<HTMLButtonElement>('.js-photo-next')?.addEventListener('click', () => {
+  bindClick('.js-photo-next', () => {
     const len = m.post.photos?.length ?? 0;
     if (len > 1) m.popupState.photoIndex = (m.popupState.photoIndex + 1) % len;
     refreshPopup(m);
@@ -384,10 +406,7 @@ function focusPost(post: FeedPost): void {
   if (isMobile) sidebarOpen = false;
 
   const m = postMarkers[String(post.id)];
-  if (m) {
-    m.popupState.showPhotos = false;
-    m.popupState.photoIndex = 0;
-  }
+  if (m) selectPostMarker(m);
   if (m && typeof markersLayer?.zoomToShowLayer === 'function') {
     markersLayer.zoomToShowLayer(m.marker, () => m.marker.openPopup());
     return;
@@ -491,11 +510,15 @@ $effect(() => {
     .map((post) => String(post.id))
     .join(',');
   const fitKey = `${filterMode}|${showPosts}|${searchQuery}|${visibleIds}`;
-  renderMarkers();
-  if (fitKey !== lastFitKey) {
-    lastFitKey = fitKey;
-    fitToVisiblePins();
-  }
+  // Leaflet layer/DOM mutations are side effects; only the reactive inputs above
+  // should schedule this effect.
+  untrack(() => {
+    renderMarkers();
+    if (fitKey !== lastFitKey) {
+      lastFitKey = fitKey;
+      fitToVisiblePins();
+    }
+  });
 });
 
 $effect(() => {
@@ -918,6 +941,9 @@ onMount(() => {
   .map-container {
     flex: 1;
     position: relative;
+    /* contain Leaflet pane/control z-indexes (800–1000) so the navbar dropdown
+       (z-index 1000 inside the navbar's 100 stacking context) stays on top */
+    isolation: isolate;
   }
   #map {
     width: 100%;
