@@ -46,67 +46,6 @@
       position: relative;
     }
 
-    .topbar {
-      height: 54px;
-      padding: 0 18px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      background: rgba(255, 255, 255, 0.65);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border-soft);
-      z-index: 40;
-      flex-shrink: 0;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 14px;
-      letter-spacing: -0.01em;
-    }
-
-    .brand-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 999px;
-      background: linear-gradient(135deg, var(--navy-linen), var(--accent));
-    }
-
-    .topbar-status {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 12px;
-    }
-
-    .lock-pill {
-      display: none;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: rgba(37, 99, 235, 0.12);
-      color: #1d4ed8;
-      font-weight: 600;
-    }
-    .lock-pill.active { display: inline-flex; }
-
-    .btn-ghost {
-      border: 1px solid var(--border-soft);
-      background: rgba(255, 255, 255, 0.8);
-      color: var(--ink-main);
-      padding: 6px 11px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.15s ease, background 0.15s ease;
-    }
-    .btn-ghost:active { transform: scale(0.95); }
 
     .stage {
       flex: 1;
@@ -165,6 +104,10 @@
 
     .leaf.no-transition { transition: none !important; }
     .leaf.spring-back { transition: transform 0.56s var(--spring-ease); }
+
+    /* While a leaf flips, only that leaf animates; block stray pointer hits. */
+    .book.is-flipping .leaf:not(.flipping) { transition: none; }
+    .book.is-flipping .leaf:not(.flipping) .flip-zone { pointer-events: none; }
 
     .leaf.tuck-glow .face {
       box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.65), 0 18px 40px rgba(15, 23, 42, 0.24);
@@ -419,6 +362,7 @@
     }
     .flip-zone.right { right: 0; }
     .flip-zone.left { left: 0; }
+    .flip-zone.flipped { width: 100%; top: 40px; cursor: grab; z-index: 22; }
     .book.edit-locked .flip-zone { display: none; }
 
     .mini-toolbar {

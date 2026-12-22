@@ -155,7 +155,6 @@
           const isEditLocked = Boolean(state.editingPageId);
           const bookEl = elementId("book");
           bookEl.classList.toggle("edit-locked", isEditLocked);
-          elementId("lockPill").classList.toggle("active", isEditLocked);
 
           leaves.forEach((leaf, idx) => {
             const el = document.createElement("div");
@@ -176,19 +175,26 @@
 
             el.append(frontFace, backFace);
 
-            if (!leaf.isHardcover) {
+            if (isFlipped) {
+              // Flipped leaf sits on the left page; the whole back side is the
+              // grab area so dragging right always pulls it back.
+              const fz = document.createElement("div");
+              fz.className = "flip-zone left flipped";
+              fz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx, "prev"));
+              el.append(fz);
+            } else {
               const rz = document.createElement("div");
               rz.className = "flip-zone right";
               rz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx, "next"));
-              const lz = document.createElement("div");
-              lz.className = "flip-zone left";
-              lz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx - 1, "prev"));
-              el.append(rz, lz);
-            } else if (idx === 0) {
-              const rz = document.createElement("div");
-              rz.className = "flip-zone right";
-              rz.addEventListener("pointerdown", (e) => startFlipDrag(e, 0, "next"));
               el.append(rz);
+              const prevIdx = idx - 1;
+              if (prevIdx >= 0 && prevIdx < state.flippedCount && idx < leaves.length - 1) {
+                // Left zone on the current right page drags the previous leaf back.
+                const lz = document.createElement("div");
+                lz.className = "flip-zone left";
+                lz.addEventListener("pointerdown", (e) => startFlipDrag(e, prevIdx, "prev"));
+                el.append(lz);
+              }
             }
 
             container.appendChild(el);
@@ -320,11 +326,14 @@
         function holdLeafZUntilDone(el, targetZ) {
           const prevTimer = leafTimers.get(el);
           if (prevTimer) clearTimeout(prevTimer);
-          el.style.zIndex = 240;
+          el.style.zIndex = 260;
 
           const finish = () => {
             el.style.zIndex = targetZ;
+            el.classList.remove("flipping");
             el.removeEventListener("transitionend", onEnd);
+            const book = el.closest(".book");
+            if (book && !book.querySelector(".leaf.flipping")) book.classList.remove("is-flipping");
           };
           const onEnd = (ev) => {
             if (ev.propertyName === "transform") finish();
@@ -340,6 +349,7 @@
           const prev = state.flippedCount;
           state.flippedCount = clamped;
 
+          let hasFlipping = false;
           leafEls.forEach((el, idx) => {
             const wasFlipped = idx < prev;
             const willFlip = idx < clamped;
@@ -347,11 +357,17 @@
             el.classList.remove("no-transition", "spring-back");
             if (wasFlipped !== willFlip) {
               holdLeafZUntilDone(el, targetZ);
+              el.classList.add("flipping");
+              hasFlipping = true;
             } else {
               el.style.zIndex = targetZ;
             }
-            el.style.transform = willFlip ? "rotateY(-180deg)" : "rotateY(0deg)";
-          });
+            el.style.transform = willFlip ? "rotateY(-180deg) skewY(0deg) scaleX(1)" : "rotateY(0deg) skewY(0deg) scaleX(1)";
+              });
+
+          if (hasFlipping) {
+            elementId("book").classList.add("is-flipping");
+          }
 
           renderDock();
           saveState();
@@ -366,7 +382,8 @@
 
           const el = leafEls[leafIndex];
           const isHardcover = leafIndex === 0 || leafIndex === totalLeaves - 1;
-          const startProgress = dir === "next" ? 0.04 : 0.96;
+          // Start at the exact end state to avoid an initial jump.
+          const startProgress = dir === "next" ? 0 : 1;
 
           dragFlip = {
             leafIndex,
@@ -381,9 +398,10 @@
 
           targetProgress = startProgress;
           renderProgress = startProgress;
-          el.classList.add("no-transition");
+          el.classList.add("flipping", "no-transition");
           el.style.zIndex = 260;
-          elementId("book").classList.add("is-dragging");
+          const book = elementId("book");
+          book.classList.add("is-flipping");
 
           const onMove = (ev) => {
             if (!dragFlip) return;
@@ -407,23 +425,29 @@
 
             const { leafIndex: idx, el: targetEl, dir: d, velocity } = dragFlip;
             dragFlip = null;
-            elementId("book").classList.remove("is-dragging");
-            targetEl.classList.remove("no-transition");
+            book.classList.remove("is-dragging");
+            targetEl.classList.remove("flipping");
+            book.classList.remove("is-flipping");
 
             const shouldCommit = d === "next"
               ? (targetProgress > 0.30 || velocity < -0.45)
               : (targetProgress < 0.70 || velocity > 0.45);
 
             const nextCount = shouldCommit ? (d === "next" ? idx + 1 : idx) : state.flippedCount;
-            const isSpringBack = nextCount === state.flippedCount;
-            if (isSpringBack) targetEl.classList.add("spring-back");
+                const isSpringBack = nextCount === state.flippedCount;
+                if (isSpringBack) targetEl.classList.add("spring-back");
+                else targetEl.classList.remove("spring-back");
+                targetEl.classList.remove("no-transition");
 
             state.flippedCount = nextCount;
             const targetZ = nextCount > idx ? 10 + idx : 100 - idx;
             holdLeafZUntilDone(targetEl, targetZ);
-            targetEl.style.transform = nextCount > idx ? "rotateY(-180deg)" : "rotateY(0deg)";
 
+            // Set a clean transform list so that the CSS transition interpolates all parts.
+            const final = nextCount > idx ? "rotateY(-180deg) skewY(0deg) scaleX(1)" : "rotateY(0deg) skewY(0deg) scaleX(1)";
+            targetEl.style.transform = final;
             targetEl.querySelectorAll(".crease-sheen").forEach((s) => (s.style.opacity = "0"));
+
             renderDock();
             saveState();
           };
@@ -638,16 +662,7 @@
           });
         });
 
-        elementId("resetBtn").addEventListener("click", () => {
-          localStorage.removeItem(STORAGE_KEY);
-          const fresh = createDefaultPages();
-          state.pages = fresh;
-          state.flippedCount = 0;
-          state.editingPageId = null;
-          state.selectedItemId = null;
-          state.newlyAddedPageIds = [];
-          renderBook();
-        });
+
 
         window.addEventListener("keydown", (e) => {
           if (state.editingPageId) return;
@@ -667,17 +682,6 @@
 </svelte:head>
 
   <div class="app">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-dot"></span>
-        <span>Hub App · Scrap Book Digital</span>
-      </div>
-      <div class="topbar-status">
-        <span id="lockPill" class="lock-pill">Mode Edit Aktif — Flip Terkunci</span>
-        <button id="resetBtn" class="btn-ghost" type="button">Reset Demo</button>
-      </div>
-    </header>
-
     <main id="stage" class="stage">
       <div id="bookScaler" class="book-scaler">
         <div id="book" class="book">
