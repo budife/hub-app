@@ -416,9 +416,10 @@
             targetProgress = p;
           };
 
-          const onUp = () => {
+          const cleanupDrag = () => {
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", cleanupDrag);
             if (!dragFlip) return;
             cancelAnimationFrame(rafId);
             rafId = null;
@@ -434,10 +435,10 @@
               : (targetProgress < 0.70 || velocity > 0.45);
 
             const nextCount = shouldCommit ? (d === "next" ? idx + 1 : idx) : state.flippedCount;
-                const isSpringBack = nextCount === state.flippedCount;
-                if (isSpringBack) targetEl.classList.add("spring-back");
-                else targetEl.classList.remove("spring-back");
-                targetEl.classList.remove("no-transition");
+            const isSpringBack = nextCount === state.flippedCount;
+            if (isSpringBack) targetEl.classList.add("spring-back");
+            else targetEl.classList.remove("spring-back");
+            targetEl.classList.remove("no-transition");
 
             state.flippedCount = nextCount;
             const targetZ = nextCount > idx ? 10 + idx : 100 - idx;
@@ -452,8 +453,15 @@
             saveState();
           };
 
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            cleanupDrag();
+          };
+
           window.addEventListener("pointermove", onMove);
           window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", cleanupDrag);
           stepDragFrame();
         }
 
@@ -630,29 +638,65 @@
           scaler.style.transform = `translate(-50%, -50%) scale(${Math.max(0.36, scale)})`;
         }
 
-        elementId("photoInput").addEventListener("change", (e) => {
-          const page = getEditingPage();
-          if (!page) return;
-          Array.from(e.target.files || []).forEach((file, idx) => {
+        function compressImage(file) {
+          return new Promise((resolve) => {
             const reader = new FileReader();
             reader.onload = () => {
-              page.items.push({
-                id: "ph-" + Date.now() + "-" + idx,
-                kind: "photo",
-                cutout: state.activeCutout,
-                src: reader.result,
-                caption: file.name.replace(/\.[^.]+$/, ""),
-                x: 48 + idx * 20,
-                y: 48 + idx * 20,
-                rot: (Math.random() - 0.5) * 8,
-                scale: 1
-              });
-              saveState();
-              renderBook();
+              const dataUrl = String(reader.result || "");
+              const img = new Image();
+              img.onload = () => {
+                const maxDim = 900;
+                const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                if (scale === 1 && dataUrl.length < 400000) {
+                  resolve(dataUrl);
+                  return;
+                }
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.round(img.width * scale);
+                canvas.height = Math.round(img.height * scale);
+                const ctx = canvas.getContext("2d");
+                if (!ctx) {
+                  resolve(dataUrl);
+                  return;
+                }
+                ctx.fillStyle = "#fff";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                resolve(canvas.toDataURL("image/jpeg", 0.82));
+              };
+              img.onerror = () => resolve(dataUrl);
+              img.src = dataUrl;
             };
+            reader.onerror = () => resolve("");
             reader.readAsDataURL(file);
           });
+        }
+
+        elementId("photoInput").addEventListener("change", async (e) => {
+          const page = getEditingPage();
+          if (!page) return;
+          const pageId = page.id;
+          const files = Array.from(e.target.files || []);
           e.target.value = "";
+          for (let idx = 0; idx < files.length; idx++) {
+            const file = files[idx];
+            const src = await compressImage(file);
+            const current = getEditingPage();
+            if (!src || !current || current.id !== pageId) break;
+            current.items.push({
+              id: "ph-" + Date.now() + "-" + idx,
+              kind: "photo",
+              cutout: state.activeCutout,
+              src,
+              caption: file.name.replace(/\.[^.]+$/, ""),
+              x: 48 + idx * 20,
+              y: 48 + idx * 20,
+              rot: (Math.random() - 0.5) * 8,
+              scale: 1
+            });
+            saveState();
+          }
+          renderBook();
         });
 
         document.querySelectorAll("#stickerPopover button").forEach((btn) => {
@@ -670,7 +714,20 @@
           if (e.key === "ArrowLeft") flipTo(state.flippedCount - 1);
         });
 
-        window.addEventListener("resize", updateScale);
+        let resizeRaf = null;
+        const scheduleScale = () => {
+          if (resizeRaf) cancelAnimationFrame(resizeRaf);
+          resizeRaf = requestAnimationFrame(() => {
+            resizeRaf = null;
+            updateScale();
+          });
+        };
+
+        window.addEventListener("resize", scheduleScale, { passive: true });
+        if ("ResizeObserver" in window) {
+          const ro = new ResizeObserver(scheduleScale);
+          ro.observe(elementId("stage"));
+        }
         renderBook();
   }
 

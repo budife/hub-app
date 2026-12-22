@@ -98,7 +98,7 @@
       height: var(--page-h);
       transform-origin: left center;
       transform-style: preserve-3d;
-      will-change: transform, z-index;
+      will-change: transform;
       transition: transform 0.72s var(--flip-ease);
     }
 
