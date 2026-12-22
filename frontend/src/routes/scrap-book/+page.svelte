@@ -125,6 +125,7 @@
         const leafEls = [];
 
         const leafTimers = new WeakMap();
+        const leafZHandlers = new WeakMap();
 
         let dragFlip = null;
         let rafId = null;
@@ -219,27 +220,7 @@
 
             el.append(frontFace, backFace);
 
-            if (isFlipped) {
-              // Flipped leaf sits on the left page; the whole back side is the
-              // grab area so dragging right always pulls it back.
-              const fz = document.createElement("div");
-              fz.className = "flip-zone left flipped";
-              fz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx, "prev"));
-              el.append(fz);
-            } else {
-              const rz = document.createElement("div");
-              rz.className = "flip-zone right";
-              rz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx, "next"));
-              el.append(rz);
-              const prevIdx = idx - 1;
-              if (prevIdx >= 0 && prevIdx < state.flippedCount && idx < leaves.length - 1) {
-                // Left zone on the current right page drags the previous leaf back.
-                const lz = document.createElement("div");
-                lz.className = "flip-zone left";
-                lz.addEventListener("pointerdown", (e) => startFlipDrag(e, prevIdx, "prev"));
-                el.append(lz);
-              }
-            }
+            addFlipZones(el, idx, leaves);
 
             container.appendChild(el);
             leafEls.push(el);
@@ -248,6 +229,39 @@
           renderDock();
           renderMiniToolbar();
           updateScale();
+        }
+
+        function addFlipZones(el, idx, leaves) {
+          const isFlipped = idx < state.flippedCount;
+          if (isFlipped) {
+            // Flipped leaf sits on the left page; the whole back side is the
+            // grab area so dragging right always pulls it back.
+            const fz = document.createElement("div");
+            fz.className = "flip-zone left flipped";
+            fz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx, "prev"));
+            el.append(fz);
+          } else {
+            const rz = document.createElement("div");
+            rz.className = "flip-zone right";
+            rz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx, "next"));
+            el.append(rz);
+            const prevIdx = idx - 1;
+            if (prevIdx >= 0 && prevIdx < state.flippedCount && idx < leaves.length - 1) {
+              // Left zone on the current right page drags the previous leaf back.
+              const lz = document.createElement("div");
+              lz.className = "flip-zone left";
+              lz.addEventListener("pointerdown", (e) => startFlipDrag(e, prevIdx, "prev"));
+              el.append(lz);
+            }
+          }
+        }
+
+        function syncFlipZones() {
+          const leaves = getLeaves();
+          leafEls.forEach((el, idx) => {
+            el.querySelectorAll(".flip-zone").forEach((zone) => zone.remove());
+            addFlipZones(el, idx, leaves);
+          });
         }
 
         function buildFace(faceData, side, isHardcover) {
@@ -284,20 +298,21 @@
           sheen.className = "crease-sheen";
           face.appendChild(sheen);
 
-          const header = document.createElement("div");
-          header.className = "page-header";
-          header.innerHTML = `<span>${page.label}</span>`;
+          if (isEditing) {
+            const doneBtn = document.createElement("button");
+            doneBtn.type = "button";
+            doneBtn.className = "page-done";
+            doneBtn.textContent = "✓ Selesai";
+            doneBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              toggleEditPage(page.id);
+            });
+            face.appendChild(doneBtn);
+          }
 
-          const editBtn = document.createElement("button");
-          editBtn.type = "button";
-          editBtn.className = `edit-page-btn ${isEditing ? "is-editing" : ""}`;
-          editBtn.textContent = isEditing ? "✓ Selesai" : "✎ Edit";
-          editBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            toggleEditPage(page.id);
+          face.addEventListener("click", () => {
+            if (!state.editingPageId) toggleEditPage(page.id);
           });
-          header.appendChild(editBtn);
-          face.appendChild(header);
 
           const badge = document.createElement("div");
           badge.className = `tuck-badge ${state.newlyAddedPageIds.includes(page.id) ? "show" : ""}`;
@@ -370,12 +385,19 @@
         function holdLeafZUntilDone(el, targetZ) {
           const prevTimer = leafTimers.get(el);
           if (prevTimer) clearTimeout(prevTimer);
+          const prevEnd = leafZHandlers.get(el);
+          if (prevEnd) el.removeEventListener("transitionend", prevEnd);
+          leafZHandlers.delete(el);
           el.style.zIndex = 260;
 
           const finish = () => {
+            const timer = leafTimers.get(el);
+            if (timer) clearTimeout(timer);
+            leafTimers.delete(el);
             el.style.zIndex = targetZ;
             el.classList.remove("flipping");
             el.removeEventListener("transitionend", onEnd);
+            leafZHandlers.delete(el);
             const book = el.closest(".book");
             if (book && !book.querySelector(".leaf.flipping")) book.classList.remove("is-flipping");
           };
@@ -414,6 +436,7 @@
           }
 
           renderDock();
+          syncFlipZones();
           saveState();
         }
 
@@ -425,6 +448,12 @@
           e.stopPropagation();
 
           const el = leafEls[leafIndex];
+          const pendingZ = leafTimers.get(el);
+          if (pendingZ) clearTimeout(pendingZ);
+          leafTimers.delete(el);
+          const pendingEnd = leafZHandlers.get(el);
+          if (pendingEnd) el.removeEventListener("transitionend", pendingEnd);
+          leafZHandlers.delete(el);
           const isHardcover = leafIndex === 0 || leafIndex === totalLeaves - 1;
           // Start at the exact end state to avoid an initial jump.
           const startProgress = dir === "next" ? 0 : 1;
@@ -435,7 +464,10 @@
             dir,
             isHardcover,
             startX: e.clientX,
+            startY: e.clientY,
             lastX: e.clientX,
+            lastY: e.clientY,
+            startT: performance.now(),
             lastT: performance.now(),
             velocity: 0
           };
@@ -456,11 +488,12 @@
             const dt = Math.max(8, now - dragFlip.lastT);
             dragFlip.velocity = (ev.clientX - dragFlip.lastX) / dt;
             dragFlip.lastX = ev.clientX;
+            dragFlip.lastY = ev.clientY;
             dragFlip.lastT = now;
             targetProgress = p;
           };
 
-          const cleanupDrag = () => {
+          const cleanupDrag = (ev) => {
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
             window.removeEventListener("pointercancel", cleanupDrag);
@@ -468,11 +501,28 @@
             cancelAnimationFrame(rafId);
             rafId = null;
 
-            const { leafIndex: idx, el: targetEl, dir: d, velocity } = dragFlip;
+            const { leafIndex: idx, el: targetEl, dir: d, velocity, lastX, lastY, startX, startY, startT } = dragFlip;
             dragFlip = null;
             book.classList.remove("is-dragging");
             targetEl.classList.remove("flipping");
             book.classList.remove("is-flipping");
+
+            const isTap = ev?.type !== "pointercancel"
+              && Math.abs(lastX - startX) < 6
+              && Math.abs(lastY - startY) < 6
+              && performance.now() - startT < 350;
+
+            if (isTap) {
+              const leaf = getLeaves()[idx];
+              const page = idx < state.flippedCount ? leaf?.back : leaf?.front;
+              if (page) {
+                const baseZ = idx < state.flippedCount ? 10 + idx : 100 - idx;
+                targetEl.style.zIndex = String(baseZ);
+                targetEl.classList.remove("no-transition");
+                toggleEditPage(page.id);
+                return;
+              }
+            }
 
             const shouldCommit = d === "next"
               ? (targetProgress > 0.30 || velocity < -0.45)
@@ -494,6 +544,7 @@
             targetEl.querySelectorAll(".crease-sheen").forEach((s) => (s.style.opacity = "0"));
 
             renderDock();
+            syncFlipZones();
             saveState();
           };
 
@@ -601,18 +652,15 @@
           const isEditing = Boolean(state.editingPageId);
 
           if (isEditing) {
-            const page = getEditingPage();
             dock.innerHTML = `
-              <span class="page-indicator">Edit: ${page ? page.label : ""}</span>
               <div class="segmented">
                 ${["polaroid", "stamp", "zigzag", "torn"].map((c) => {
                   const label = { polaroid: "Polaroid", stamp: "Perangko", zigzag: "Zig-zag", torn: "Sobekan" }[c];
                   return `<button type="button" class="${state.activeCutout === c ? "active" : ""}" data-cutout="${c}">${label}</button>`;
                 }).join("")}
               </div>
-              <button id="uploadBtn" class="pill-btn pill-blue" type="button">Upload Foto</button>
+              <button id="uploadBtn" class="pill-btn pill-blue" type="button">Foto</button>
               <button id="stickerBtn" class="pill-btn pill-primary" type="button">+ Stiker</button>
-              <button id="doneBtn" class="pill-btn pill-done" type="button">✓ Selesai</button>
             `;
 
             dock.querySelectorAll("[data-cutout]").forEach((btn) => {
@@ -633,13 +681,10 @@
               e.stopPropagation();
               elementId("stickerPopover").classList.toggle("show");
             };
-            elementId("doneBtn").onclick = () => toggleEditPage(state.editingPageId);
             return;
           }
 
-          let statusLabel = `Spread ${state.flippedCount} / ${totalLeaves}`;
-          if (state.flippedCount === 0) statusLabel = "Cover Depan";
-          else if (state.flippedCount >= totalLeaves) statusLabel = "Sampul Belakang";
+          const statusLabel = `${state.flippedCount} / ${totalLeaves}`;
 
           dock.innerHTML = `
             <button id="prevBtn" class="dock-btn" type="button" ${state.flippedCount <= 0 ? "disabled" : ""}>←</button>
@@ -679,7 +724,9 @@
           const sw = stage.clientWidth - 36;
           const sh = stage.clientHeight - 36;
           const scale = Math.min(1, sw / 860, sh / 580);
-          scaler.style.transform = `translate(-50%, -50%) scale(${Math.max(0.36, scale)})`;
+          const applied = Math.max(0.36, scale);
+          scaler.style.transform = `translate(-50%, -50%) scale(${applied})`;
+          scaler.style.setProperty("--book-inv", String(1 / applied));
         }
 
         function compressImage(file) {

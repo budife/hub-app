@@ -235,36 +235,23 @@
       z-index: 30;
     }
 
-    .page-header {
-      position: relative;
-      z-index: 25;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 14px 0;
-      font-size: 11px;
-      color: var(--ink-muted);
-      font-weight: 600;
-    }
-
-    .edit-page-btn {
-      border: 1px solid var(--border-soft);
-      background: rgba(255, 255, 255, 0.9);
-      color: var(--ink-main);
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease;
-    }
-
-    .edit-page-btn:active { transform: scale(0.94); }
-    .edit-page-btn.is-editing {
+    .page-done {
+      position: absolute;
+      top: calc(8px * var(--book-inv, 1));
+      right: calc(10px * var(--book-inv, 1));
+      z-index: 40;
+      border: 0;
       background: var(--accent-emerald);
       color: #fff;
-      border-color: var(--accent-emerald);
+      font-size: calc(11px * var(--book-inv, 1));
+      font-weight: 700;
+      padding: calc(6px * var(--book-inv, 1)) calc(12px * var(--book-inv, 1));
+      border-radius: calc(999px * var(--book-inv, 1));
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28);
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
     }
+    .page-done:active { transform: scale(0.96); }
 
     .tuck-badge {
       position: absolute;
@@ -286,7 +273,7 @@
 
     .items-layer {
       position: absolute;
-      inset: 38px 0 0 0;
+      inset: 0 0 0 0;
       z-index: 15;
     }
 
@@ -362,7 +349,7 @@
     }
     .flip-zone.right { right: 0; }
     .flip-zone.left { left: 0; }
-    .flip-zone.flipped { width: 100%; top: 40px; cursor: grab; z-index: 22; }
+    .flip-zone.flipped { width: 100%; top: 0; bottom: 0; cursor: grab; z-index: 22; }
     .book.edit-locked .flip-zone { display: none; }
 
     .mini-toolbar {
