@@ -1,6 +1,7 @@
 <script lang="ts">
   // @ts-nocheck - vanilla book port mirrors the standalone HTML implementation.
   import { onMount } from 'svelte';
+  import { hubScrapbook } from '../../lib/api';
   import './scrap-book.css';
 
   type Cutout = 'polaroid' | 'stamp' | 'zigzag' | 'torn';
@@ -112,8 +113,9 @@
           };
         }
 
-        const state = loadState();
+        let state = loadState();
         const leafEls = [];
+
         const leafTimers = new WeakMap();
 
         let dragFlip = null;
@@ -123,6 +125,39 @@
 
         let dragItem = null;
 
+        let apiLoaded = false;
+        let apiSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+        function serializePages() {
+          return state.pages.map((page) => ({
+            id: page.id,
+            label: page.label,
+            items: (page.items ?? []).map((item) => ({
+              id: item.id,
+              kind: item.kind,
+              cutout: item.cutout ?? 'none',
+              src: item.src,
+              emoji: item.emoji,
+              caption: item.caption,
+              x: item.x,
+              y: item.y,
+              rot: item.rot ?? 0,
+              scale: item.scale ?? 1,
+            })),
+          }));
+        }
+
+        function scheduleApiSave() {
+          if (!apiLoaded) return;
+          if (apiSaveTimer) clearTimeout(apiSaveTimer);
+          apiSaveTimer = setTimeout(() => {
+            try {
+              const p = hubScrapbook.save(serializePages());
+              if (p && typeof p.catch === 'function') p.catch(() => {});
+            } catch (_) {}
+          }, 800);
+        }
+
         function saveState() {
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
@@ -131,6 +166,7 @@
               activeCutout: state.activeCutout
             }));
           } catch (_) {}
+          scheduleApiSave();
         }
 
         function getLeaves() {
@@ -729,6 +765,50 @@
           ro.observe(elementId("stage"));
         }
         renderBook();
+
+        async function loadApiPages() {
+          try {
+            const data = await hubScrapbook.load();
+            const pages = data?.pages;
+            if (!Array.isArray(pages) || pages.length === 0) return;
+            const newFormat = pages.every((p: any) => Array.isArray(p.items));
+
+            if (newFormat) {
+              state.pages = pages.map((p: any) => ({
+                id: p.id,
+                label: p.label ?? `Halaman ${state.pages.findIndex((pg) => pg.id === p.id) + 1}`,
+                items: p.items ?? [],
+              }));
+              state.flippedCount = 0;
+              state.editingPageId = null;
+              state.selectedItemId = null;
+              renderBook();
+            } else if (!localStorage.getItem(STORAGE_KEY)) {
+              state.pages = pages.map((p: any, i: number) => {
+                const items = (p.stamps ?? []).map((s: any, j: number) =>
+                  s.img
+                    ? { id: `legacy-${p.id}-${j}-${s.label}`, kind: 'photo', cutout: 'none', src: s.img, caption: s.label, x: 40 + j * 20, y: 40 + j * 20, rot: 0, scale: 1 }
+                    : { id: `legacy-${p.id}-${j}-${s.label}`, kind: 'sticker', emoji: s.label, x: 40 + j * 20, y: 40 + j * 20, rot: 0, scale: 1 }
+                );
+                return { id: p.id, label: p.label ?? `Halaman ${i + 1}`, items };
+              });
+              state.flippedCount = 0;
+              renderBook();
+            } else {
+              // Keep local edits; next save migrates server row.
+              apiLoaded = true;
+              scheduleApiSave();
+              return;
+            }
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify({ pages: state.pages, flippedCount: state.flippedCount, activeCutout: state.activeCutout }));
+            } catch (_) {}
+          } catch (_) {}
+          apiLoaded = true;
+          scheduleApiSave();
+        }
+
+        loadApiPages();
   }
 
   onMount(boot);

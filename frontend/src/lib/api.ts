@@ -105,3 +105,11 @@ export const admin = {
 export const oauth = {
   start: () => api('/api/oauth/google'),
 };
+
+export const hubScrapbook = {
+  load: () => api('/api/scrap-book', { method: 'GET' }),
+  save: (pages: any) => api('/api/scrap-book', {
+    method: 'PUT',
+    body: JSON.stringify({ pages }),
+  }),
+};

@@ -15,9 +15,9 @@ scrapBookRoutes.get('/', async (c) => {
   const userId = getUserId(c);
   if (!userId) return c.json({ error: { message: 'Unauthorized' } }, 401);
   try {
-    const row = await scrapBookRepository.getByUser(userId);
-    if (!row) return c.json({ pages: [{ id: 'page-1', stamps: [] }] });
-    return c.json({ pages: row.pages, updatedAt: row.updatedAt });
+    const result = await scrapBookRepository.getPagesForUser(userId);
+    if (!result) return c.json({ pages: [{ id: 'page-1', label: 'Halaman 1', items: [] }], updatedAt: null });
+    return c.json({ pages: result.pages, updatedAt: result.updatedAt });
   } catch (err: any) {
     console.error('[scrapbook] get failed', err);
     return c.json({ error: { message: 'Failed to load scrap book' } }, 500);
