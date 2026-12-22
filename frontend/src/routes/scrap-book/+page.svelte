@@ -43,11 +43,15 @@
 
   let bootStarted = false;
   let disposed = false;
-  onDestroy(() => { disposed = true; });
+  onDestroy(() => {
+    disposed = true;
+    document.body.classList.remove("scrapbook-route");
+  });
 
   function boot() {
     if (bootStarted) return;
     bootStarted = true;
+    document.body.classList.add("scrapbook-route");
 
         const STORAGE_KEY = "hub_scrapbook_3d_v1";
 
@@ -821,7 +825,7 @@
   <title>Hub App · Scrap Book Digital</title>
 </svelte:head>
 
-  <div class="app">
+<div class="app">
     <main id="stage" class="stage">
       <div id="bookScaler" class="book-scaler">
         <div id="book" class="book">
