@@ -6,7 +6,7 @@ const publicRoutes = ['/', '/login', '/register', '/forgot-password', '/reset-pa
 
 // Halaman auth memakai layout guest (tanpa navbar, full-bleed).
 const authPages = ['/login', '/register', '/forgot-password', '/reset-password', '/landing'];
-const fullscreenRoutes = ['/calendar', '/timeline', '/map', '/profile'];
+const fullscreenRoutes = ['/calendar', '/timeline', '/map', '/profile', '/scrap-book'];
 const staticTopLevel = [
   'login', 'register', 'feed', 'profile', 'settings', 'calendar', 'timeline',
   'map', 'review', 'scrap-book', 'collection', 'forgot-password',

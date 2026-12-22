@@ -184,7 +184,7 @@ async function respondRelationship(n: any, action: 'accept' | 'reject') {
 
 <svelte:window onclick={handleClickOutside} />
 
-<div class="app-shell">
+<div class="app-shell" class:full-screen={isFullBleed}>
   {#if showNav}
   <nav class="navbar">
     <div class="nav-brand">
@@ -347,6 +347,11 @@ async function respondRelationship(n: any, action: 'accept' | 'reject') {
     display: flex;
     flex-direction: column;
     min-height: 100dvh;
+  }
+
+  .app-shell.full-screen {
+    height: 100dvh;
+    min-height: 0;
   }
 
   .navbar {
@@ -716,10 +721,10 @@ async function respondRelationship(n: any, action: 'accept' | 'reject') {
   }
 
   main.full-screen {
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    height: calc(100dvh - 62px);
     overflow: hidden;
     padding: 0;
     box-sizing: border-box;
@@ -945,7 +950,7 @@ async function respondRelationship(n: any, action: 'accept' | 'reject') {
       height: 16px;
     }
 
-    main.full-screen { height: calc(100dvh - 56px); }
+    main.full-screen { min-height: 0; }
 
     /* tighter gutters on phones; profile pages are full-bleed and use 16px */
     main.content-container {

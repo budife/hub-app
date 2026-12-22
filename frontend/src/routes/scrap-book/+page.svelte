@@ -1,573 +1,720 @@
 <script lang="ts">
+  // @ts-nocheck - vanilla book port mirrors the standalone HTML implementation.
   import { onMount } from 'svelte';
-  import { api } from '#lib/api';
+  import './scrap-book.css';
 
-  interface Stamp {
-    label: string;
-    color: string;
-    img: string | null;
-  }
+  type Cutout = 'polaroid' | 'stamp' | 'zigzag' | 'torn';
 
-  interface Page {
+  type ScrapItem = {
     id: string;
-    stamps?: Stamp[];
+    kind: 'photo' | 'sticker';
+    cutout?: Cutout;
+    src?: string;
+    emoji?: string;
+    caption?: string;
+    x: number;
+    y: number;
+    rot: number;
+    scale: number;
+  };
+
+  type ScrapPage = {
+    id: string;
+    label: string;
+    items: ScrapItem[];
+  };
+
+  type ScrapState = {
+    pages: ScrapPage[];
+    flippedCount: number;
+    activeCutout: Cutout;
+    editingPageId: string | null;
+    selectedItemId: string | null;
+    newlyAddedPageIds: string[];
+  };
+
+  // Vanilla book port: keep the original DOM/transform logic untouched.
+  function elementId(id: string): HTMLElement {
+    const el = document.getElementById(id);
+    if (!el) throw new Error(`Missing #${id}`);
+    return el;
   }
 
-  let pages = $state<Page[]>([{ id: 'page-1', stamps: [] }]);
-  let current = $state(0);
-  let nextId = $state(2);
-  let fileInput: HTMLInputElement | null = null;
-  let dragOver = $state(false);
-  let step = $state(0); // 0..1 flip progress
-  let loading = $state(true);
-  let saveState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  let saveError = $state('');
-  let loadedFromServer = $state(false);
+  let bootStarted = false;
 
-  const MAX_IMG_BYTES = 4 * 1024 * 1024;
-  const MAX_PAGES = 60;
+  function boot() {
+    if (bootStarted) return;
+    bootStarted = true;
 
-  function nextPageId() {
-    let id = 'page-' + (nextId++);
-    while (pages.some((p) => p.id === id)) id = 'page-' + (nextId++);
-    return id;
-  }
+        const STORAGE_KEY = "hub_scrapbook_3d_v1";
 
-  function addStamp(label: string, color: string, img: string | null) {
-    const page = pages[current];
-    if (!page || !page.stamps) page.stamps = [];
-    page.stamps.push({ label, color, img });
-  }
-
-  function fileToDataUrl(file: File): Promise<string | null> {
-    return new Promise((resolve) => {
-      if (file.size > MAX_IMG_BYTES) {
-        resolve(null);
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(file);
-    });
-  }
-
-  async function handleFiles(files: File[]) {
-    if (pages.length === 0) return;
-    const page = pages[current];
-    if (!page.stamps) page.stamps = [];
-    for (const file of files) {
-      if (!file.type.startsWith('image/')) continue;
-      const dataUrl = await fileToDataUrl(file);
-      if (!dataUrl) continue;
-      const name = file.name.replace(/\.[^.]+$/, '').toUpperCase().slice(0, 6) || 'FOTO';
-      addStamp(name, '#6b7280', dataUrl);
-    }
-    scheduleSave();
-  }
-
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
-
-  function scheduleSave() {
-    if (!loadedFromServer) return;
-    saveState = 'saving';
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveNow, 700);
-  }
-
-  async function saveNow() {
-    if (saveTimer) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
-    }
-    if (!loadedFromServer) return;
-    try {
-      await api('/api/scrap-book', {
-        method: 'PUT',
-        body: JSON.stringify({ pages }),
-      });
-      saveState = 'saved';
-      saveError = '';
-    } catch (err: any) {
-      saveState = 'error';
-      saveError = err?.message || 'Gagal menyimpan';
-    }
-  }
-
-  onMount(async () => {
-    try {
-      const res = await api('/api/scrap-book');
-      const data = res?.pages;
-      if (Array.isArray(data) && data.length > 0) {
-        pages = data.map((p: any) => ({ id: p.id, stamps: Array.isArray(p.stamps) ? p.stamps : [] }));
-        nextId = Math.max(
-          ...pages.map((p) => {
-            const m = /^page-(\d+)$/.exec(p.id);
-            return m ? Number(m[1]) : 0;
-          }),
-        ) + 1;
-        loadedFromServer = true;
-      } else {
-        loadedFromServer = true;
-        void api('/api/scrap-book', {
-          method: 'PUT',
-          body: JSON.stringify({ pages }),
-        }).catch(() => {});
-      }
-    } catch (err: any) {
-      if (err?.status === 401) {
-        saveError = 'Sesi berakhir — login ulang untuk menyimpan scrap book';
-      } else {
-        saveError = err?.message || 'Gagal memuat scrap book';
-      }
-    } finally {
-      loading = false;
-    }
-  });
-
-  function newPage() {
-    if (pages.length >= MAX_PAGES) return;
-    pages.push({ id: nextPageId(), stamps: [] });
-    current = pages.length - 1;
-    step = 0;
-    scheduleSave();
-  }
-
-  function removePage(i: number) {
-    if (pages.length <= 1) return;
-    pages.splice(i, 1);
-    if (current >= pages.length) current = pages.length - 1;
-    scheduleSave();
-  }
-
-  function nextPage() {
-    if (current < pages.length - 1) {
-      flip(true);
-    }
-  }
-
-  function prevPage() {
-    if (current > 0) {
-      flip(false);
-    }
-  }
-
-  function flip(isNext: boolean) {
-    const duration = 420;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min((now - start) / duration, 1);
-      const eased = 1 - Math.pow(1 - t, 3);
-      step = eased;
-      if (t < 1) {
-        requestAnimationFrame(tick);
-      } else {
-        step = 1;
-        if (isNext) {
-          current = Math.min(current + 1, pages.length - 1);
-        } else {
-          current = Math.max(current - 1, 0);
+        function makeSvgDataUrl(title, sub, c1, c2) {
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="320" viewBox="0 0 420 320">
+            <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs>
+            <rect width="420" height="320" fill="url(#g)"/>
+            <circle cx="330" cy="82" r="46" fill="rgba(255,255,255,0.28)"/>
+            <path d="M0 245 Q110 185 220 238 T420 218 L420 320 L0 320 Z" fill="rgba(15,23,42,0.26)"/>
+            <text x="26" y="268" fill="#ffffff" font-family="sans-serif" font-size="28" font-weight="700">${title}</text>
+            <text x="26" y="298" fill="rgba(255,255,255,0.85)" font-family="sans-serif" font-size="16">${sub}</text>
+          </svg>`;
+          return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
         }
-        step = 0;
-      }
-    };
-    requestAnimationFrame(tick);
+
+        function createDefaultPages() {
+          return [
+            {
+              id: "p1",
+              label: "Halaman 1",
+              items: [
+                { id: "i1", kind: "photo", cutout: "polaroid", src: makeSvgDataUrl("Sunset Bedugul", "BALI 2026", "#f97316", "#7c2d12"), caption: "Sunset di Bedugul", x: 34, y: 24, rot: -3, scale: 1 },
+                { id: "i2", kind: "photo", cutout: "stamp", src: makeSvgDataUrl("BALI 2026", "ULUWATU", "#0ea5e9", "#1e3a8a"), caption: "Stamp · Uluwatu", x: 215, y: 42, rot: 5, scale: 0.85 },
+                { id: "i3", kind: "sticker", emoji: "🌴", x: 256, y: 268, rot: -8, scale: 1.1 }
+              ]
+            },
+            {
+              id: "p2",
+              label: "Halaman 2",
+              items: [
+                { id: "i4", kind: "photo", cutout: "zigzag", src: makeSvgDataUrl("Kopi Es Tak Kie", "BLOK M", "#b45309", "#451a03"), caption: "Kopi Es Tak Kie", x: 30, y: 30, rot: -2, scale: 1 },
+                { id: "i5", kind: "photo", cutout: "torn", src: makeSvgDataUrl("Blok M Vibes", "JAKARTA", "#334155", "#0f172a"), caption: "Blok M Vibes", x: 185, y: 226, rot: 3, scale: 0.96 },
+                { id: "i6", kind: "sticker", emoji: "☕", x: 292, y: 46, rot: 10, scale: 1.05 }
+              ]
+            },
+            { id: "p3", label: "Halaman 3", items: [] },
+            { id: "p4", label: "Halaman 4", items: [] }
+          ];
+        }
+
+        function loadState() {
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed.pages) && parsed.pages.length >= 2) {
+                return {
+                  pages: parsed.pages,
+                  flippedCount: Number(parsed.flippedCount) || 0,
+                  activeCutout: parsed.activeCutout || "polaroid",
+                  editingPageId: null,
+                  selectedItemId: null,
+                  newlyAddedPageIds: []
+                };
+              }
+            }
+          } catch (_) {}
+          return {
+            pages: createDefaultPages(),
+            flippedCount: 0,
+            activeCutout: "polaroid",
+            editingPageId: null,
+            selectedItemId: null,
+            newlyAddedPageIds: []
+          };
+        }
+
+        const state = loadState();
+        const leafEls = [];
+        const leafTimers = new WeakMap();
+
+        let dragFlip = null;
+        let rafId = null;
+        let targetProgress = 0;
+        let renderProgress = 0;
+
+        let dragItem = null;
+
+        function saveState() {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({
+              pages: state.pages,
+              flippedCount: state.flippedCount,
+              activeCutout: state.activeCutout
+            }));
+          } catch (_) {}
+        }
+
+        function getLeaves() {
+          const leaves = [{ front: { type: "cover" }, back: { type: "endpaper" }, isHardcover: true }];
+          for (let i = 0; i < state.pages.length; i += 2) {
+            leaves.push({
+              front: { type: "paper", page: state.pages[i] },
+              back: { type: "paper", page: state.pages[i + 1] || { id: `empty-${i+1}`, label: `Halaman ${i+2}`, items: [] } },
+              isHardcover: false
+            });
+          }
+          leaves.push({ front: { type: "endpaper" }, back: { type: "coverBack" }, isHardcover: true });
+          return leaves;
+        }
+
+        function renderBook() {
+          const leaves = getLeaves();
+          const container = elementId("leavesContainer");
+          container.innerHTML = "";
+          leafEls.length = 0;
+
+          const isEditLocked = Boolean(state.editingPageId);
+          const bookEl = elementId("book");
+          bookEl.classList.toggle("edit-locked", isEditLocked);
+          elementId("lockPill").classList.toggle("active", isEditLocked);
+
+          leaves.forEach((leaf, idx) => {
+            const el = document.createElement("div");
+            el.className = "leaf";
+            el.dataset.index = idx;
+
+            if (leaf.front.type === "paper" && state.newlyAddedPageIds.includes(leaf.front.page.id)) {
+              el.classList.add("tuck-glow");
+            }
+
+            const isFlipped = idx < state.flippedCount;
+            const baseZ = isFlipped ? 10 + idx : 100 - idx;
+            el.style.zIndex = baseZ;
+            el.style.transform = isFlipped ? "rotateY(-180deg)" : "rotateY(0deg)";
+
+            const frontFace = buildFace(leaf.front, "front", leaf.isHardcover);
+            const backFace = buildFace(leaf.back, "back", leaf.isHardcover);
+
+            el.append(frontFace, backFace);
+
+            if (!leaf.isHardcover) {
+              const rz = document.createElement("div");
+              rz.className = "flip-zone right";
+              rz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx, "next"));
+              const lz = document.createElement("div");
+              lz.className = "flip-zone left";
+              lz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx - 1, "prev"));
+              el.append(rz, lz);
+            } else if (idx === 0) {
+              const rz = document.createElement("div");
+              rz.className = "flip-zone right";
+              rz.addEventListener("pointerdown", (e) => startFlipDrag(e, 0, "next"));
+              el.append(rz);
+            }
+
+            container.appendChild(el);
+            leafEls.push(el);
+          });
+
+          renderDock();
+          renderMiniToolbar();
+          updateScale();
+        }
+
+        function buildFace(faceData, side, isHardcover) {
+          const face = document.createElement("div");
+          face.className = `face ${side}`;
+
+          if (faceData.type === "cover") {
+            face.classList.add("hardcover", "front");
+            face.innerHTML = `<div class="cover-frame"><div class="cover-kicker">Hub Edition · Linen</div><div class="cover-title">Scrap Book<br/>Digital</div><div class="cover-sub">Geser atau klik untuk membuka</div></div>`;
+            face.addEventListener("click", () => {
+              if (!state.editingPageId && state.flippedCount === 0) flipTo(1);
+            });
+            return face;
+          }
+
+          if (faceData.type === "coverBack") {
+            face.classList.add("hardcover", "back");
+            face.innerHTML = `<div class="cover-frame"><div class="cover-kicker">Arsip Selesai</div><div class="cover-title">Hub App</div><div class="cover-sub">Sampul Belakang</div></div>`;
+            return face;
+          }
+
+          if (faceData.type === "endpaper") {
+            face.classList.add("endpaper");
+            face.textContent = "Endpaper · Linen Guard";
+            return face;
+          }
+
+          const page = faceData.page;
+          const isEditing = state.editingPageId === page.id;
+          face.classList.add("paper");
+          if (isEditing) face.classList.add("editing");
+
+          const sheen = document.createElement("div");
+          sheen.className = "crease-sheen";
+          face.appendChild(sheen);
+
+          const header = document.createElement("div");
+          header.className = "page-header";
+          header.innerHTML = `<span>${page.label}</span>`;
+
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = `edit-page-btn ${isEditing ? "is-editing" : ""}`;
+          editBtn.textContent = isEditing ? "✓ Selesai" : "✎ Edit";
+          editBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleEditPage(page.id);
+          });
+          header.appendChild(editBtn);
+          face.appendChild(header);
+
+          const badge = document.createElement("div");
+          badge.className = `tuck-badge ${state.newlyAddedPageIds.includes(page.id) ? "show" : ""}`;
+          badge.textContent = "Baru";
+          face.appendChild(badge);
+
+          const layer = document.createElement("div");
+          layer.className = "items-layer";
+
+          page.items.forEach((item) => {
+            const el = document.createElement("div");
+            el.className = "scrap-item";
+            if (item.cutout) el.classList.add(`cutout-${item.cutout}`);
+            if (state.selectedItemId === item.id && isEditing) el.classList.add("selected");
+            el.style.left = `${item.x}px`;
+            el.style.top = `${item.y}px`;
+            el.style.transform = `rotate(${item.rot || 0}deg) scale(${item.scale || 1})`;
+
+            if (item.kind === "sticker") {
+              el.innerHTML = `<div class="scrap-sticker">${item.emoji}</div>`;
+            } else {
+              el.innerHTML = `<img src="${item.src}" alt="${item.caption || "Foto"}" /><div class="scrap-caption">${item.caption || ""}</div>`;
+            }
+
+            el.addEventListener("pointerdown", (e) => {
+              if (!isEditing) return;
+              e.stopPropagation();
+              state.selectedItemId = item.id;
+              renderMiniToolbar();
+              document.querySelectorAll(".scrap-item").forEach((n) => n.classList.remove("selected"));
+              el.classList.add("selected");
+
+              dragItem = {
+                item,
+                el,
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: item.x,
+                origY: item.y,
+                maxX: 280,
+                maxY: 390
+              };
+              el.setPointerCapture(e.pointerId);
+            });
+
+            el.addEventListener("pointermove", (e) => {
+              if (!dragItem || dragItem.item.id !== item.id) return;
+              const nx = Math.max(8, Math.min(dragItem.maxX, dragItem.origX + (e.clientX - dragItem.startX)));
+              const ny = Math.max(8, Math.min(dragItem.maxY, dragItem.origY + (e.clientY - dragItem.startY)));
+              item.x = nx;
+              item.y = ny;
+              el.style.left = `${nx}px`;
+              el.style.top = `${ny}px`;
+            });
+
+            el.addEventListener("pointerup", () => {
+              if (dragItem && dragItem.item.id === item.id) {
+                dragItem = null;
+                saveState();
+              }
+            });
+
+            layer.appendChild(el);
+          });
+
+          face.appendChild(layer);
+          return face;
+        }
+
+        function holdLeafZUntilDone(el, targetZ) {
+          const prevTimer = leafTimers.get(el);
+          if (prevTimer) clearTimeout(prevTimer);
+          el.style.zIndex = 240;
+
+          const finish = () => {
+            el.style.zIndex = targetZ;
+            el.removeEventListener("transitionend", onEnd);
+          };
+          const onEnd = (ev) => {
+            if (ev.propertyName === "transform") finish();
+          };
+          el.addEventListener("transitionend", onEnd);
+          leafTimers.set(el, setTimeout(finish, 760));
+        }
+
+        function flipTo(nextCount) {
+          if (state.editingPageId) return;
+          const totalLeaves = getLeaves().length;
+          const clamped = Math.max(0, Math.min(totalLeaves, nextCount));
+          const prev = state.flippedCount;
+          state.flippedCount = clamped;
+
+          leafEls.forEach((el, idx) => {
+            const wasFlipped = idx < prev;
+            const willFlip = idx < clamped;
+            const targetZ = willFlip ? 10 + idx : 100 - idx;
+            el.classList.remove("no-transition", "spring-back");
+            if (wasFlipped !== willFlip) {
+              holdLeafZUntilDone(el, targetZ);
+            } else {
+              el.style.zIndex = targetZ;
+            }
+            el.style.transform = willFlip ? "rotateY(-180deg)" : "rotateY(0deg)";
+          });
+
+          renderDock();
+          saveState();
+        }
+
+        function startFlipDrag(e, leafIndex, dir) {
+          if (state.editingPageId) return;
+          const totalLeaves = getLeaves().length;
+          if (leafIndex < 0 || leafIndex >= totalLeaves) return;
+          e.preventDefault();
+          e.stopPropagation();
+
+          const el = leafEls[leafIndex];
+          const isHardcover = leafIndex === 0 || leafIndex === totalLeaves - 1;
+          const startProgress = dir === "next" ? 0.04 : 0.96;
+
+          dragFlip = {
+            leafIndex,
+            el,
+            dir,
+            isHardcover,
+            startX: e.clientX,
+            lastX: e.clientX,
+            lastT: performance.now(),
+            velocity: 0
+          };
+
+          targetProgress = startProgress;
+          renderProgress = startProgress;
+          el.classList.add("no-transition");
+          el.style.zIndex = 260;
+          elementId("book").classList.add("is-dragging");
+
+          const onMove = (ev) => {
+            if (!dragFlip) return;
+            const dx = ev.clientX - dragFlip.startX;
+            const span = 240;
+            let p = dir === "next" ? Math.max(0, Math.min(1, -dx / span)) : Math.max(0, Math.min(1, 1 - dx / span));
+            const now = performance.now();
+            const dt = Math.max(8, now - dragFlip.lastT);
+            dragFlip.velocity = (ev.clientX - dragFlip.lastX) / dt;
+            dragFlip.lastX = ev.clientX;
+            dragFlip.lastT = now;
+            targetProgress = p;
+          };
+
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            if (!dragFlip) return;
+            cancelAnimationFrame(rafId);
+            rafId = null;
+
+            const { leafIndex: idx, el: targetEl, dir: d, velocity } = dragFlip;
+            dragFlip = null;
+            elementId("book").classList.remove("is-dragging");
+            targetEl.classList.remove("no-transition");
+
+            const shouldCommit = d === "next"
+              ? (targetProgress > 0.30 || velocity < -0.45)
+              : (targetProgress < 0.70 || velocity > 0.45);
+
+            const nextCount = shouldCommit ? (d === "next" ? idx + 1 : idx) : state.flippedCount;
+            const isSpringBack = nextCount === state.flippedCount;
+            if (isSpringBack) targetEl.classList.add("spring-back");
+
+            state.flippedCount = nextCount;
+            const targetZ = nextCount > idx ? 10 + idx : 100 - idx;
+            holdLeafZUntilDone(targetEl, targetZ);
+            targetEl.style.transform = nextCount > idx ? "rotateY(-180deg)" : "rotateY(0deg)";
+
+            targetEl.querySelectorAll(".crease-sheen").forEach((s) => (s.style.opacity = "0"));
+            renderDock();
+            saveState();
+          };
+
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+          stepDragFrame();
+        }
+
+        function stepDragFrame() {
+          if (!dragFlip) return;
+          renderProgress += (targetProgress - renderProgress) * 0.24;
+          const deg = -180 * renderProgress;
+          const bend = dragFlip.isHardcover ? 0 : Math.sin(renderProgress * Math.PI);
+          const skewY = bend * (dragFlip.dir === "next" ? -3.2 : 3.2);
+          const scaleX = 1 - bend * 0.03;
+
+          dragFlip.el.style.transform = `rotateY(${deg}deg) skewY(${skewY}deg) scaleX(${scaleX})`;
+          dragFlip.el.querySelectorAll(".crease-sheen").forEach((s) => {
+            s.style.opacity = String(Math.min(0.65, bend * 0.65));
+          });
+
+          rafId = requestAnimationFrame(stepDragFrame);
+        }
+
+        function toggleEditPage(pageId) {
+          state.editingPageId = state.editingPageId === pageId ? null : pageId;
+          state.selectedItemId = null;
+          elementId("stickerPopover").classList.remove("show");
+          renderBook();
+        }
+
+        function getEditingPage() {
+          return state.pages.find((p) => p.id === state.editingPageId) || null;
+        }
+
+        function addSticker(emoji) {
+          const page = getEditingPage();
+          if (!page) return;
+          page.items.push({
+            id: "s-" + Date.now(),
+            kind: "sticker",
+            emoji,
+            x: 110 + Math.random() * 140,
+            y: 90 + Math.random() * 170,
+            rot: (Math.random() - 0.5) * 18,
+            scale: 1
+          });
+          saveState();
+          renderBook();
+        }
+
+        function addNewPage() {
+          if (state.editingPageId) return;
+          const n1 = state.pages.length + 1;
+          const n2 = state.pages.length + 2;
+          const pA = { id: `p-${Date.now()}-a`, label: `Halaman ${n1}`, items: [] };
+          const pB = { id: `p-${Date.now()}-b`, label: `Halaman ${n2}`, items: [] };
+          state.pages.push(pA, pB);
+          state.newlyAddedPageIds = [pA.id, pB.id];
+
+          const ripple = elementId("backRipple");
+          ripple.classList.remove("play");
+          void ripple.offsetWidth;
+          ripple.classList.add("play");
+
+          const targetLeafIndex = Math.ceil(state.pages.length / 2);
+          renderBook();
+          saveState();
+
+          showToast(`Halaman ${n1}–${n2} ditambahkan di bagian belakang`, () => {
+            flipTo(targetLeafIndex);
+          });
+
+          setTimeout(() => {
+            state.newlyAddedPageIds = [];
+            document.querySelectorAll(".leaf.tuck-glow").forEach((n) => n.classList.remove("tuck-glow"));
+            document.querySelectorAll(".tuck-badge.show").forEach((n) => n.classList.remove("show"));
+          }, 2400);
+        }
+
+        let toastTimer = null;
+        function showToast(msg, onAction) {
+          const toast = elementId("toast");
+          elementId("toastText").textContent = msg;
+          const btn = elementId("toastAction");
+          btn.onclick = () => {
+            toast.classList.remove("show");
+            onAction();
+          };
+          toast.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => toast.classList.remove("show"), 4200);
+        }
+
+        function renderDock() {
+          const dock = elementId("dock");
+          const totalLeaves = getLeaves().length;
+          const isEditing = Boolean(state.editingPageId);
+
+          if (isEditing) {
+            const page = getEditingPage();
+            dock.innerHTML = `
+              <span class="page-indicator">Edit: ${page ? page.label : ""}</span>
+              <div class="segmented">
+                ${["polaroid", "stamp", "zigzag", "torn"].map((c) => {
+                  const label = { polaroid: "Polaroid", stamp: "Perangko", zigzag: "Zig-zag", torn: "Sobekan" }[c];
+                  return `<button type="button" class="${state.activeCutout === c ? "active" : ""}" data-cutout="${c}">${label}</button>`;
+                }).join("")}
+              </div>
+              <button id="uploadBtn" class="pill-btn pill-blue" type="button">Upload Foto</button>
+              <button id="stickerBtn" class="pill-btn pill-primary" type="button">+ Stiker</button>
+              <button id="doneBtn" class="pill-btn pill-done" type="button">✓ Selesai</button>
+            `;
+
+            dock.querySelectorAll("[data-cutout]").forEach((btn) => {
+              btn.onclick = () => {
+                state.activeCutout = btn.dataset.cutout;
+                if (state.selectedItemId) {
+                  const p = getEditingPage();
+                  const item = p?.items.find((i) => i.id === state.selectedItemId);
+                  if (item && item.kind === "photo") item.cutout = state.activeCutout;
+                }
+                saveState();
+                renderBook();
+              };
+            });
+
+            elementId("uploadBtn").onclick = () => elementId("photoInput").click();
+            elementId("stickerBtn").onclick = (e) => {
+              e.stopPropagation();
+              elementId("stickerPopover").classList.toggle("show");
+            };
+            elementId("doneBtn").onclick = () => toggleEditPage(state.editingPageId);
+            return;
+          }
+
+          let statusLabel = `Spread ${state.flippedCount} / ${totalLeaves}`;
+          if (state.flippedCount === 0) statusLabel = "Cover Depan";
+          else if (state.flippedCount >= totalLeaves) statusLabel = "Sampul Belakang";
+
+          dock.innerHTML = `
+            <button id="prevBtn" class="dock-btn" type="button" ${state.flippedCount <= 0 ? "disabled" : ""}>←</button>
+            <span class="page-indicator">${statusLabel}</span>
+            <button id="nextBtn" class="dock-btn" type="button" ${state.flippedCount >= totalLeaves ? "disabled" : ""}>→</button>
+            <div class="divider"></div>
+            <button id="addPageBtn" class="pill-btn pill-primary" type="button">+ Halaman Baru</button>
+          `;
+
+          elementId("prevBtn").onclick = () => flipTo(state.flippedCount - 1);
+          elementId("nextBtn").onclick = () => flipTo(state.flippedCount + 1);
+          elementId("addPageBtn").onclick = addNewPage;
+        }
+
+        function renderMiniToolbar() {
+          const bar = elementId("miniToolbar");
+          const page = getEditingPage();
+          const item = page?.items.find((i) => i.id === state.selectedItemId);
+          bar.classList.toggle("show", Boolean(item));
+          if (!item) return;
+
+          bar.querySelector("[data-rot='-8']").onclick = () => { item.rot = (item.rot || 0) - 8; saveState(); renderBook(); };
+          bar.querySelector("[data-rot='8']").onclick = () => { item.rot = (item.rot || 0) + 8; saveState(); renderBook(); };
+          bar.querySelector("[data-scale='1.12']").onclick = () => { item.scale = Math.min(1.8, (item.scale || 1) * 1.12); saveState(); renderBook(); };
+          bar.querySelector("[data-scale='0.88']").onclick = () => { item.scale = Math.max(0.5, (item.scale || 1) * 0.88); saveState(); renderBook(); };
+          bar.querySelector("[data-del='1']").onclick = () => {
+            page.items = page.items.filter((i) => i.id !== item.id);
+            state.selectedItemId = null;
+            saveState();
+            renderBook();
+          };
+        }
+
+        function updateScale() {
+          const stage = elementId("stage");
+          const scaler = elementId("bookScaler");
+          const sw = stage.clientWidth - 36;
+          const sh = stage.clientHeight - 36;
+          const scale = Math.min(1, sw / 860, sh / 580);
+          scaler.style.transform = `translate(-50%, -50%) scale(${Math.max(0.36, scale)})`;
+        }
+
+        elementId("photoInput").addEventListener("change", (e) => {
+          const page = getEditingPage();
+          if (!page) return;
+          Array.from(e.target.files || []).forEach((file, idx) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              page.items.push({
+                id: "ph-" + Date.now() + "-" + idx,
+                kind: "photo",
+                cutout: state.activeCutout,
+                src: reader.result,
+                caption: file.name.replace(/\.[^.]+$/, ""),
+                x: 48 + idx * 20,
+                y: 48 + idx * 20,
+                rot: (Math.random() - 0.5) * 8,
+                scale: 1
+              });
+              saveState();
+              renderBook();
+            };
+            reader.readAsDataURL(file);
+          });
+          e.target.value = "";
+        });
+
+        document.querySelectorAll("#stickerPopover button").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            addSticker(btn.dataset.sticker);
+            elementId("stickerPopover").classList.remove("show");
+          });
+        });
+
+        elementId("resetBtn").addEventListener("click", () => {
+          localStorage.removeItem(STORAGE_KEY);
+          const fresh = createDefaultPages();
+          state.pages = fresh;
+          state.flippedCount = 0;
+          state.editingPageId = null;
+          state.selectedItemId = null;
+          state.newlyAddedPageIds = [];
+          renderBook();
+        });
+
+        window.addEventListener("keydown", (e) => {
+          if (state.editingPageId) return;
+          if (e.key === "ArrowRight") flipTo(state.flippedCount + 1);
+          if (e.key === "ArrowLeft") flipTo(state.flippedCount - 1);
+        });
+
+        window.addEventListener("resize", updateScale);
+        renderBook();
   }
+
+  onMount(boot);
 </script>
 
 <svelte:head>
-  <title>Scrap Book Digital - Hub App</title>
+  <title>Hub App · Scrap Book Digital</title>
 </svelte:head>
 
-<div class="book">
-  {#if loading}
-    <div class="book-loading">Memuat scrap book&hellip;</div>
-  {:else}
-  <header class="book-header">
-    <h1>Scrap Book Digital</h1>
-    <p class="book-sub">Koleksi perangko &amp; foto pribadi &middot; grup ini private</p>
-  </header>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>Hub App · Scrap Book Digital</span>
+      </div>
+      <div class="topbar-status">
+        <span id="lockPill" class="lock-pill">Mode Edit Aktif — Flip Terkunci</span>
+        <button id="resetBtn" class="btn-ghost" type="button">Reset Demo</button>
+      </div>
+    </header>
 
-  {#if saveState === 'error'}
-    <div class="save-status save-status-error" role="alert">Gagal menyimpan: {saveError}</div>
-  {:else if saveState === 'saving'}
-    <div class="save-status">Menyimpan&hellip;</div>
-  {:else if saveState === 'saved'}
-    <div class="save-status save-status-ok">Tersimpan</div>
-  {:else if saveError}
-    <div class="save-status save-status-error">{saveError}</div>
-  {/if}
-
-  <!-- FRONT COVER -->
-  <div class="book-front-cover">
-    <div class="front-inner">
-      <p class="front-kick">kumpulan digital &middot; private</p>
-      <h2>Scrap Book Digital</h2>
-      <p class="front-sub">koleksi perangko &amp; foto pribadi</p>
-      <div class="front-stamp"></div>
-      <p class="front-author">oleh<br><span id="author">budd</span></p>
-      <div class="front-dots"><span></span><span></span><span></span></div>
-    </div>
-  </div>
-
-  <!-- FLIP WINDOW -->
-  <div class="book-window">
-    {#if current > 0}
-      <div class="card" style="transform: translateX({-44 + step * 44}%) translateZ({-460 + step * 700}px) rotateY({180 - step * 180}deg);">
-        <div class="card-inner" style="transform: rotateY(0deg);">
-          <div class="card-face card-front">
-            <div class="card-content">
-              <div class="page-number">halaman {current} / {pages.length}</div>
-              <div class="page-stamps">
-                {#each pages[current - 1].stamps ?? [] as stamp}
-                  <div class="stamp stamp-img" style="top:{10 + (current * 23) % 150}px;left:{12 + (current * 31) % 170}px;transform:rotate({(current * 3.7) % 8 - 4}deg);">
-                    <div class="stamp-hole"></div>
-                    <div class="stamp-label">{stamp.label}</div>
-                    {#if stamp.img}
-                      <div class="stamp-photo">
-                        <img class="stamp-img" src={stamp.img} alt={stamp.label}>
-                        <div class="stamp-ruled"></div>
-                      </div>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-            </div>
-          </div>
-          <div class="card-face card-back">
-            <div class="card-back-shade"></div>
-          </div>
+    <main id="stage" class="stage">
+      <div id="bookScaler" class="book-scaler">
+        <div id="book" class="book">
+          <div id="backRipple" class="back-stack-ripple"></div>
+          <div id="leavesContainer"></div>
+          <div class="book-shadow"></div>
         </div>
       </div>
-    {/if}
+    </main>
 
-    <!-- CURRENT -->
-    <div class="card" style="transform: translateX(0) translateZ(0) rotateY({step * 180}deg);">
-      <div class="card-inner" style="transform: rotateY(0deg);">
-        <div class="card-face card-front">
-          <div class="card-content">
-            <div class="page-number">halaman {current + 1} / {pages.length}</div>
-            <div class="page-stamps">
-              {#each pages[current].stamps ?? [] as stamp}
-                <div class="stamp stamp-img" style="top:{10 + (current * 23) % 150}px;left:{12 + (current * 31) % 170}px;transform:rotate({(current * 3.7) % 8 - 4}deg);">
-                  <div class="stamp-hole"></div>
-                  <div class="stamp-label">{stamp.label}</div>
-                  {#if stamp.img}
-                    <div class="stamp-photo">
-                      <img class="stamp-img" src={stamp.img} alt={stamp.label}>
-                      <div class="stamp-ruled"></div>
-                    </div>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          </div>
-        </div>
-        <div class="card-face card-back">
-          <div class="card-back-shade"></div>
-        </div>
-      </div>
+    <div id="miniToolbar" class="mini-toolbar">
+      <button type="button" data-rot="-8">↺ Miring</button>
+      <button type="button" data-rot="8">↻ Miring</button>
+      <button type="button" data-scale="1.12">+ Besar</button>
+      <button type="button" data-scale="0.88">- Kecil</button>
+      <button type="button" class="danger" data-del="1">Hapus</button>
     </div>
 
-    {#if current < pages.length - 1}
-      <div class="card" style="transform: translateX({44 - step * 44}%) translateZ({-460 + step * 700}px) rotateY({180 - step * 180}deg);">
-        <div class="card-inner" style="transform: rotateY(0deg);">
-          <div class="card-face card-front">
-            <div class="card-content">
-              <div class="page-number">halaman {current + 2} / {pages.length}</div>
-              <div class="page-stamps">
-                {#each pages[current + 1].stamps ?? [] as stamp}
-                  <div class="stamp stamp-img" style="top:{10 + ((current + 1) * 23) % 150}px;left:{12 + ((current + 1) * 31) % 170}px;transform:rotate({((current + 1) * 3.7) % 8 - 4}deg);">
-                    <div class="stamp-hole"></div>
-                    <div class="stamp-label">{stamp.label}</div>
-                    {#if stamp.img}
-                      <div class="stamp-photo">
-                        <img class="stamp-img" src={stamp.img} alt={stamp.label}>
-                        <div class="stamp-ruled"></div>
-                      </div>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-            </div>
-          </div>
-          <div class="card-face card-back">
-            <div class="card-back-shade"></div>
-          </div>
-        </div>
-      </div>
-    {/if}
-  </div>
-
-  <!-- BACK COVER -->
-  <div class="book-back-cover">
-    <div class="back-inner">
-      <h2>— selesai —</h2>
-      <p class="front-sub">buat scrapbook pribadi</p>
-      <p class="front-author">oleh<br><span id="author">budd</span></p>
-      <div class="front-dots"><span></span><span></span><span></span></div>
+    <div id="stickerPopover" class="sticker-popover">
+      <button type="button" data-sticker="✈️">✈️</button>
+      <button type="button" data-sticker="☕">☕</button>
+      <button type="button" data-sticker="🌴">🌴</button>
+      <button type="button" data-sticker="📷">📷</button>
+      <button type="button" data-sticker="✨">✨</button>
+      <button type="button" data-sticker="💌">💌</button>
     </div>
+
+    <div class="dock-wrap">
+      <div id="dock" class="dock"></div>
+    </div>
+
+    <div id="toast" class="toast">
+      <span id="toastText"></span>
+      <button id="toastAction" type="button">Lihat</button>
+    </div>
+
+    <input id="photoInput" type="file" accept="image/*" multiple hidden />
   </div>
 
-  <div class="book-actions">
-    <button class="btn" on:click={prevPage}>← Sebelumnya</button>
-    <button class="btn" on:click={nextPage}>Berikutnya →</button>
-    <button class="btn" on:click={newPage}>+ Halaman Baru</button>
-    <button class="btn btn-primary" on:click={() => fileInput?.click()}>Upload Foto</button>
-    <input
-      type="file"
-      id="file-input"
-      accept="image/*"
-      multiple
-      bind:this={fileInput}
-      on:change={() => {
-        if (fileInput) {
-          handleFiles(Array.from(fileInput.files ?? []));
-          fileInput.value = '';
-        }
-      }}
-    >
-  </div>
-
-  {/if}
-</div>
-
-<style>
-  .book {
-    max-width: 960px;
-    margin: 0 auto;
-    padding: 1.5rem 1.25rem 3rem;
-    font-family: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-    color: var(--text);
-    background: var(--bg);
-  }
-
-  .book-header {
-    text-align: center;
-    padding: 1.25rem 0 0.5rem;
-  }
-  .book-header h1 {
-    font-size: 1.9rem;
-    font-weight: 800;
-    margin: 0 0 .25rem;
-  }
-  .book-sub {
-    color: var(--text-muted);
-    font-size: .9rem;
-    margin: 0;
-  }
-
-  .book-front-cover,
-  .book-back-cover {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 2.5rem 1rem;
-    margin: 1rem 0;
-    text-align: center;
-    position: relative;
-    overflow: hidden;
-  }
-  .front-inner,
-  .back-inner {
-    position: relative;
-    z-index: 1;
-  }
-  .front-sub,
-  .front-author,
-  .front-kick,
-  .back-inner p {
-    color: var(--text-muted);
-    font-size: .9rem;
-    margin: .35rem 0;
-  }
-  .front-dots {
-    display: flex;
-    justify-content: center;
-    gap: .5rem;
-    margin-top: .75rem;
-  }
-  .front-dots span {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-  .front-stamp {
-    width: 72px;
-    height: 84px;
-    border: 2px solid var(--accent);
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin: 1rem auto;
-    position: relative;
-  }
-  .front-stamp::before,
-  .front-stamp::after {
-    content: '';
-    position: absolute;
-    top: 50%; left: 50%;
-    width: 20px; height: 20px;
-    border-radius: 50%;
-    background: var(--bg);
-    transform: translate(-50%, -50%);
-  }
-  .front-author {
-    font-size: 1rem;
-  }
-  .front-author span {
-    font-weight: 800;
-  }
-
-  .book-window {
-    perspective: 1600px;
-    transform-style: preserve-3d;
-    width: 100%;
-    min-height: 420px;
-    position: relative;
-    overflow: hidden;
-  }
-
-  .card {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    transition: transform 0.42s cubic-bezier(0.28, 0.14, 0.36, 1);
-  }
-  .card-inner {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    transform-style: preserve-3d;
-    transition: transform 0.42s cubic-bezier(0.28, 0.14, 0.36, 1);
-  }
-  .card-face {
-    position: absolute;
-    inset: 0;
-    backface-visibility: hidden;
-    overflow: hidden;
-    border-radius: 14px;
-  }
-  .card-front { transform: rotateY(0deg); }
-  .card-back {
-    transform: rotateY(180deg);
-  }
-  .card-back-shade {
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(120% 80% at 50% 0%, rgba(0,0,0,0.25), rgba(0,0,0,0.05) 70%, transparent);
-    border-radius: 14px;
-  }
-  .card-content {
-    position: relative;
-    z-index: 1;
-  }
-  .card-back-shade { z-index: 0; }
-  .card-face .page-number { z-index: 2; }
-
-  .page-number {
-    position: absolute;
-    top: 8px;
-    right: 12px;
-    font-size: .65rem;
-    font-weight: 800;
-    color: var(--text-muted);
-    letter-spacing: .05em;
-  }
-  .page-stamps { position: relative; padding: 1.25rem; }
-
-  .stamp {
-    position: absolute;
-    width: 88px;
-    height: 104px;
-    background: var(--surface);
-    border: 2px solid var(--accent);
-    border-radius: 8px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    cursor: grab;
-    user-select: none;
-    box-shadow: 0 2px 6px rgba(0,0,0,.12);
-    z-index: 2;
-  }
-  .stamp:hover { transform: translateY(-2px); }
-  .stamp:active { cursor: grabbing; transform: translateY(0); }
-  .stamp-hole {
-    position: absolute;
-    top: 5px; left: 50%;
-    width: 17px; height: 17px;
-    border-radius: 50%;
-    background: var(--bg);
-    transform: translateX(-50%);
-  }
-  .stamp-label {
-    font-size: 10px;
-    font-weight: 800;
-    color: var(--accent);
-    text-align: center;
-    line-height: 1.05;
-  }
-  .stamp-photo {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    border-radius: 6px;
-    overflow: hidden;
-    background: var(--surface);
-  }
-  .stamp-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .stamp-ruled {
-    position: absolute;
-    inset: 0;
-    background: repeating-linear-gradient(to bottom, transparent 0, transparent 15px, var(--border) 15px, var(--border) 16px);
-    pointer-events: none;
-    opacity: .55;
-  }
-
-  .card-back-shade { z-index: 0; }
-
-  .book-actions {
-    display: flex;
-    gap: .5rem;
-    justify-content: center;
-    padding-top: 1rem;
-    border-top: 1px solid var(--border);
-  }
-  .book-actions .btn { padding: .55rem .85rem; }
-
-  .save-status {
-    max-width: 640px;
-    margin: .5rem auto 0;
-    text-align: center;
-    font-size: .8rem;
-    color: var(--text-muted);
-  }
-  .save-status-ok { color: #15803d; }
-  .save-status-error { color: #b91c1c; }
-  .book-loading,
-  .book-error {
-    text-align: center;
-    padding: 3rem 1rem;
-    color: var(--text-muted);
-  }
-  .book-error p { margin: 0 0 1rem; }
-
-  .book-front-cover {
-    border-radius: 18px;
-    margin-top: 0;
-  }
-  .book-back-cover {
-    border-radius: 18px;
-    margin-bottom: 0;
-  }
-
-  @media (max-width: 768px) {
-    .book-header h1 { font-size: 1.4rem; }
-    .book-front-cover, .book-back-cover { padding: 1.5rem .9rem; }
-  }
-</style>
+  
