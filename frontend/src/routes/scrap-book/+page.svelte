@@ -45,7 +45,9 @@
   let disposed = false;
   onDestroy(() => {
     disposed = true;
-    document.body.classList.remove("scrapbook-route");
+    if (typeof document !== "undefined") {
+      document.body.classList.remove("scrapbook-route");
+    }
   });
 
   function boot() {
