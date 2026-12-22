@@ -1,6 +1,6 @@
 <script lang="ts">
   // @ts-nocheck - vanilla book port mirrors the standalone HTML implementation.
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { hubScrapbook } from '../../lib/api';
   import './scrap-book.css';
 
@@ -42,6 +42,8 @@
   }
 
   let bootStarted = false;
+  let disposed = false;
+  onDestroy(() => { disposed = true; });
 
   function boot() {
     if (bootStarted) return;
@@ -769,6 +771,7 @@
         async function loadApiPages() {
           try {
             const data = await hubScrapbook.load();
+            if (disposed || !document.getElementById("stage")) return;
             const pages = data?.pages;
             if (!Array.isArray(pages) || pages.length === 0) return;
             const newFormat = pages.every((p: any) => Array.isArray(p.items));
