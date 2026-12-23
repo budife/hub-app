@@ -241,6 +241,7 @@
       letter-spacing: 0.24em;
       text-transform: uppercase;
       color: #e2c280;
+      pointer-events: none;
     }
 
     .cover-title {
@@ -498,19 +499,31 @@
       touch-action: none;
     }
     .scrap-item:active { cursor: grabbing; }
-    .scrap-item.selected { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+    .scrap-item.selected { outline: none; }
+
+    .scrap-item[data-kind="photo"] {
+      filter: drop-shadow(0 var(--shadow-blur, 12px) rgba(15, 23, 42, var(--shadow-opacity, 0.18)));
+    }
+
+    .scrap-item[data-kind="photo"].selected {
+      filter:
+        drop-shadow(0 0 1.5px #2563eb)
+        drop-shadow(0 var(--shadow-blur, 12px) rgba(15, 23, 42, var(--shadow-opacity, 0.18)));
+    }
+
+    .scrap-item[data-kind="sticker"].selected {
+      filter: drop-shadow(0 0 1.5px #2563eb);
+    }
 
     .cutout-polaroid {
       background: #fff;
-      padding: 8px 8px 24px;
+      padding: 8px 8px 30px;
       border-radius: 3px;
-      box-shadow: 0 8px 18px rgba(15, 23, 42, 0.18);
     }
 
     .cutout-stamp {
       position: relative;
       display: inline-block;
-      box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14);
     }
 
     .cutout-stamp::before {
@@ -518,14 +531,14 @@
       position: absolute;
       inset: -6px;
       background: #fff;
-      -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='162' height='124' viewBox='0 0 162 124'><rect width='162' height='124' fill='white'/> <circle cx='6' cy='6' r='3.5' fill='black'/> <circle cx='18' cy='6' r='3.5' fill='black'/> <circle cx='30' cy='6' r='3.5' fill='black'/> <circle cx='42' cy='6' r='3.5' fill='black'/> <circle cx='54' cy='6' r='3.5' fill='black'/> <circle cx='66' cy='6' r='3.5' fill='black'/> <circle cx='78' cy='6' r='3.5' fill='black'/> <circle cx='90' cy='6' r='3.5' fill='black'/> <circle cx='102' cy='6' r='3.5' fill='black'/> <circle cx='114' cy='6' r='3.5' fill='black'/> <circle cx='126' cy='6' r='3.5' fill='black'/> <circle cx='138' cy='6' r='3.5' fill='black'/> <circle cx='150' cy='6' r='3.5' fill='black'/> <circle cx='156' cy='6' r='3.5' fill='black'/> <circle cx='6' cy='118' r='3.5' fill='black'/> <circle cx='18' cy='118' r='3.5' fill='black'/> <circle cx='30' cy='118' r='3.5' fill='black'/> <circle cx='42' cy='118' r='3.5' fill='black'/> <circle cx='54' cy='118' r='3.5' fill='black'/> <circle cx='66' cy='118' r='3.5' fill='black'/> <circle cx='78' cy='118' r='3.5' fill='black'/> <circle cx='90' cy='118' r='3.5' fill='black'/> <circle cx='102' cy='118' r='3.5' fill='black'/> <circle cx='114' cy='118' r='3.5' fill='black'/> <circle cx='126' cy='118' r='3.5' fill='black'/> <circle cx='138' cy='118' r='3.5' fill='black'/> <circle cx='150' cy='118' r='3.5' fill='black'/> <circle cx='156' cy='118' r='3.5' fill='black'/> <circle cx='6' cy='18' r='3.5' fill='black'/> <circle cx='6' cy='30' r='3.5' fill='black'/> <circle cx='6' cy='42' r='3.5' fill='black'/> <circle cx='6' cy='54' r='3.5' fill='black'/> <circle cx='6' cy='66' r='3.5' fill='black'/> <circle cx='6' cy='78' r='3.5' fill='black'/> <circle cx='6' cy='90' r='3.5' fill='black'/> <circle cx='6' cy='102' r='3.5' fill='black'/> <circle cx='6' cy='114' r='3.5' fill='black'/> <circle cx='156' cy='18' r='3.5' fill='black'/> <circle cx='156' cy='30' r='3.5' fill='black'/> <circle cx='156' cy='42' r='3.5' fill='black'/> <circle cx='156' cy='54' r='3.5' fill='black'/> <circle cx='156' cy='66' r='3.5' fill='black'/> <circle cx='156' cy='78' r='3.5' fill='black'/> <circle cx='156' cy='90' r='3.5' fill='black'/> <circle cx='156' cy='102' r='3.5' fill='black'/> <circle cx='156' cy='114' r='3.5' fill='black'/></svg>");
-      mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='162' height='124' viewBox='0 0 162 124'><rect width='162' height='124' fill='white'/> <circle cx='6' cy='6' r='3.5' fill='black'/> <circle cx='18' cy='6' r='3.5' fill='black'/> <circle cx='30' cy='6' r='3.5' fill='black'/> <circle cx='42' cy='6' r='3.5' fill='black'/> <circle cx='54' cy='6' r='3.5' fill='black'/> <circle cx='66' cy='6' r='3.5' fill='black'/> <circle cx='78' cy='6' r='3.5' fill='black'/> <circle cx='90' cy='6' r='3.5' fill='black'/> <circle cx='102' cy='6' r='3.5' fill='black'/> <circle cx='114' cy='6' r='3.5' fill='black'/> <circle cx='126' cy='6' r='3.5' fill='black'/> <circle cx='138' cy='6' r='3.5' fill='black'/> <circle cx='150' cy='6' r='3.5' fill='black'/> <circle cx='156' cy='6' r='3.5' fill='black'/> <circle cx='6' cy='118' r='3.5' fill='black'/> <circle cx='18' cy='118' r='3.5' fill='black'/> <circle cx='30' cy='118' r='3.5' fill='black'/> <circle cx='42' cy='118' r='3.5' fill='black'/> <circle cx='54' cy='118' r='3.5' fill='black'/> <circle cx='66' cy='118' r='3.5' fill='black'/> <circle cx='78' cy='118' r='3.5' fill='black'/> <circle cx='90' cy='118' r='3.5' fill='black'/> <circle cx='102' cy='118' r='3.5' fill='black'/> <circle cx='114' cy='118' r='3.5' fill='black'/> <circle cx='126' cy='118' r='3.5' fill='black'/> <circle cx='138' cy='118' r='3.5' fill='black'/> <circle cx='150' cy='118' r='3.5' fill='black'/> <circle cx='156' cy='118' r='3.5' fill='black'/> <circle cx='6' cy='18' r='3.5' fill='black'/> <circle cx='6' cy='30' r='3.5' fill='black'/> <circle cx='6' cy='42' r='3.5' fill='black'/> <circle cx='6' cy='54' r='3.5' fill='black'/> <circle cx='6' cy='66' r='3.5' fill='black'/> <circle cx='6' cy='78' r='3.5' fill='black'/> <circle cx='6' cy='90' r='3.5' fill='black'/> <circle cx='6' cy='102' r='3.5' fill='black'/> <circle cx='6' cy='114' r='3.5' fill='black'/> <circle cx='156' cy='18' r='3.5' fill='black'/> <circle cx='156' cy='30' r='3.5' fill='black'/> <circle cx='156' cy='42' r='3.5' fill='black'/> <circle cx='156' cy='54' r='3.5' fill='black'/> <circle cx='156' cy='66' r='3.5' fill='black'/> <circle cx='156' cy='78' r='3.5' fill='black'/> <circle cx='156' cy='90' r='3.5' fill='black'/> <circle cx='156' cy='102' r='3.5' fill='black'/> <circle cx='156' cy='114' r='3.5' fill='black'/></svg>");
+      -webkit-mask-image: var(--stamp-mask, url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='162' height='124' viewBox='0 0 162 124'><rect width='162' height='124' fill='white'/> <circle cx='0' cy='0' r='3.5' fill='transparent'/><circle cx='162' cy='0' r='3.5' fill='transparent'/><circle cx='0' cy='124' r='3.5' fill='transparent'/><circle cx='162' cy='124' r='3.5' fill='transparent'/><circle cx='6' cy='0' r='3.5' fill='transparent'/><circle cx='18' cy='0' r='3.5' fill='transparent'/><circle cx='30' cy='0' r='3.5' fill='transparent'/><circle cx='42' cy='0' r='3.5' fill='transparent'/><circle cx='54' cy='0' r='3.5' fill='transparent'/><circle cx='66' cy='0' r='3.5' fill='transparent'/><circle cx='78' cy='0' r='3.5' fill='transparent'/><circle cx='90' cy='0' r='3.5' fill='transparent'/><circle cx='102' cy='0' r='3.5' fill='transparent'/><circle cx='114' cy='0' r='3.5' fill='transparent'/><circle cx='126' cy='0' r='3.5' fill='transparent'/><circle cx='138' cy='0' r='3.5' fill='transparent'/><circle cx='150' cy='0' r='3.5' fill='transparent'/><circle cx='0' cy='6' r='3.5' fill='transparent'/><circle cx='0' cy='18' r='3.5' fill='transparent'/><circle cx='0' cy='30' r='3.5' fill='transparent'/><circle cx='0' cy='42' r='3.5' fill='transparent'/><circle cx='0' cy='54' r='3.5' fill='transparent'/><circle cx='0' cy='66' r='3.5' fill='transparent'/><circle cx='0' cy='78' r='3.5' fill='transparent'/><circle cx='0' cy='90' r='3.5' fill='transparent'/><circle cx='0' cy='102' r='3.5' fill='transparent'/><circle cx='0' cy='114' r='3.5' fill='transparent'/><circle cx='162' cy='6' r='3.5' fill='transparent'/><circle cx='162' cy='18' r='3.5' fill='transparent'/><circle cx='162' cy='30' r='3.5' fill='transparent'/><circle cx='162' cy='42' r='3.5' fill='transparent'/><circle cx='162' cy='54' r='3.5' fill='transparent'/><circle cx='162' cy='66' r='3.5' fill='transparent'/><circle cx='162' cy='78' r='3.5' fill='transparent'/><circle cx='162' cy='90' r='3.5' fill='transparent'/><circle cx='162' cy='102' r='3.5' fill='transparent'/><circle cx='162' cy='114' r='3.5' fill='transparent'/></svg>"));
+      mask-image: var(--stamp-mask, url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='162' height='124' viewBox='0 0 162 124'><rect width='162' height='124' fill='white'/> <circle cx='0' cy='0' r='3.5' fill='transparent'/><circle cx='162' cy='0' r='3.5' fill='transparent'/><circle cx='0' cy='124' r='3.5' fill='transparent'/><circle cx='162' cy='124' r='3.5' fill='transparent'/><circle cx='6' cy='0' r='3.5' fill='transparent'/><circle cx='18' cy='0' r='3.5' fill='transparent'/><circle cx='30' cy='0' r='3.5' fill='transparent'/><circle cx='42' cy='0' r='3.5' fill='transparent'/><circle cx='54' cy='0' r='3.5' fill='transparent'/><circle cx='66' cy='0' r='3.5' fill='transparent'/><circle cx='78' cy='0' r='3.5' fill='transparent'/><circle cx='90' cy='0' r='3.5' fill='transparent'/><circle cx='102' cy='0' r='3.5' fill='transparent'/><circle cx='114' cy='0' r='3.5' fill='transparent'/><circle cx='126' cy='0' r='3.5' fill='transparent'/><circle cx='138' cy='0' r='3.5' fill='transparent'/><circle cx='150' cy='0' r='3.5' fill='transparent'/><circle cx='0' cy='6' r='3.5' fill='transparent'/><circle cx='0' cy='18' r='3.5' fill='transparent'/><circle cx='0' cy='30' r='3.5' fill='transparent'/><circle cx='0' cy='42' r='3.5' fill='transparent'/><circle cx='0' cy='54' r='3.5' fill='transparent'/><circle cx='0' cy='66' r='3.5' fill='transparent'/><circle cx='0' cy='78' r='3.5' fill='transparent'/><circle cx='0' cy='90' r='3.5' fill='transparent'/><circle cx='0' cy='102' r='3.5' fill='transparent'/><circle cx='0' cy='114' r='3.5' fill='transparent'/><circle cx='162' cy='6' r='3.5' fill='transparent'/><circle cx='162' cy='18' r='3.5' fill='transparent'/><circle cx='162' cy='30' r='3.5' fill='transparent'/><circle cx='162' cy='42' r='3.5' fill='transparent'/><circle cx='162' cy='54' r='3.5' fill='transparent'/><circle cx='162' cy='66' r='3.5' fill='transparent'/><circle cx='162' cy='78' r='3.5' fill='transparent'/><circle cx='162' cy='90' r='3.5' fill='transparent'/><circle cx='162' cy='102' r='3.5' fill='transparent'/><circle cx='162' cy='114' r='3.5' fill='transparent'/></svg>"));
       -webkit-mask-size: 100% 100%;
       mask-size: 100% 100%;
       -webkit-mask-repeat: no-repeat;
       mask-repeat: no-repeat;
       pointer-events: none;
-      z-index: -1;
+      z-index: 0;
     }
 
     .cutout-stamp::after {
@@ -539,6 +552,8 @@
 
     .cutout-stamp img {
       display: block;
+      position: relative;
+      z-index: 1;
       width: 150px;
       height: 112px;
       object-fit: cover;
@@ -548,30 +563,28 @@
     .cutout-zigzag {
       position: relative;
       display: inline-block;
-      box-shadow: 0 8px 18px rgba(15, 23, 42, 0.16);
     }
 
-    .cutout-zigzag img {
+    .scrap-item.cutout-zigzag img {
       display: block;
       width: 150px;
       height: 112px;
       object-fit: cover;
-      clip-path: polygon(0% 4%, 5% 0%, 10% 4%, 15% 0%, 20% 4%, 25% 0%, 30% 4%, 35% 0%, 40% 4%, 45% 0%, 50% 4%, 55% 0%, 60% 4%, 65% 0%, 70% 4%, 75% 0%, 80% 4%, 85% 0%, 90% 4%, 95% 0%, 100% 4%, 100% 96%, 95% 100%, 90% 96%, 85% 100%, 80% 96%, 75% 100%, 70% 96%, 65% 100%, 60% 96%, 55% 100%, 50% 96%, 45% 100%, 40% 96%, 35% 100%, 30% 96%, 25% 100%, 20% 96%, 15% 100%, 10% 96%, 5% 100%, 0% 96%);
-    }
+      clip-path: polygon(0% 0%, 4% 3%, 8% 0%, 12% 3%, 16% 0%, 20% 3%, 24% 0%, 28% 3%, 32% 0%, 36% 3%, 40% 0%, 44% 3%, 48% 0%, 52% 3%, 56% 0%, 60% 3%, 64% 0%, 68% 3%, 72% 0%, 76% 3%, 80% 0%, 84% 3%, 88% 0%, 92% 3%, 96% 0%, 100% 3%, 97% 4%, 100% 8%, 97% 12%, 100% 16%, 97% 20%, 100% 24%, 97% 28%, 100% 32%, 97% 36%, 100% 40%, 97% 44%, 100% 48%, 97% 52%, 100% 56%, 97% 60%, 100% 64%, 97% 68%, 100% 72%, 97% 76%, 100% 80%, 97% 84%, 100% 88%, 97% 92%, 100% 96%, 97% 100%, 96% 97%, 92% 100%, 88% 97%, 84% 100%, 80% 97%, 76% 100%, 72% 97%, 68% 100%, 64% 97%, 60% 100%, 56% 97%, 52% 100%, 48% 97%, 44% 100%, 40% 97%, 36% 100%, 32% 97%, 28% 100%, 24% 97%, 20% 100%, 16% 97%, 12% 100%, 8% 97%, 4% 100%, 0% 97%, 3% 96%, 0% 92%, 3% 88%, 0% 84%, 3% 80%, 0% 76%, 3% 72%, 0% 68%, 3% 64%, 0% 60%, 3% 56%, 0% 52%, 3% 48%, 0% 44%, 3% 40%, 0% 36%, 3% 32%, 0% 28%, 3% 24%, 0% 20%, 3% 16%, 0% 12%, 3% 8%, 0% 4%, 3% 0%);
+}
 
     .cutout-torn {
       position: relative;
       display: inline-block;
-      box-shadow: 0 8px 18px rgba(15, 23, 42, 0.16);
     }
 
-    .cutout-torn img {
+    .scrap-item.cutout-torn img {
       display: block;
       width: 150px;
       height: 112px;
       object-fit: cover;
-      clip-path: polygon(0% 6%, 12% 1%, 26% 7%, 42% 2%, 58% 6%, 74% 1%, 88% 5%, 100% 2%, 98% 95%, 83% 99%, 66% 94%, 49% 100%, 31% 95%, 14% 99%, 2% 94%);
-    }
+      clip-path: polygon(0% 7.1%, 16.7% 8%, 33.3% 11.3%, 50% 7.2%, 66.7% 7.6%, 83.3% 8.3%, 100% 4.7%, 96.1% 20%, 97% 40%, 98.3% 60%, 92.8% 80%, 94.4% 100%, 100% 88.8%, 83.3% 95.3%, 66.7% 94.2%, 50% 88.4%, 33.3% 96.8%, 16.7% 96.7%, 0% 93.9%, 4.9% 75%, 1.3% 50%, 0.1% 25%, 4.2% 0%);
+}
 
     .scrap-item img {
       display: block;
@@ -589,6 +602,27 @@
       color: #334155;
       text-align: center;
     }
+
+      .scrap-caption--editable {
+        min-height: 1.2em;
+        margin: 5px 6px 0;
+        padding: 1px 3px;
+        border-radius: 3px;
+        background: transparent;
+        color: #334155;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.25;
+        text-align: center;
+        word-break: break-word;
+        outline: none;
+        cursor: text;
+      }
+
+      .scrap-caption--editable:focus {
+        background: rgba(37, 99, 235, 0.08);
+        box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.18);
+      }
 
     .scrap-sticker {
       font-size: 38px;
@@ -714,31 +748,10 @@
       white-space: nowrap;
     }
 
-    .caption-edit {
-      margin-top: 6px;
-      display: flex;
-      gap: 6px;
-      align-items: center;
-    }
 
-    .caption-input {
-      width: 100%;
-      min-width: 0;
-      padding: 6px 9px;
-      border: 1px solid var(--border-soft);
-      border-radius: 7px;
-      background: #fff;
-      color: var(--ink-main);
-      font: inherit;
-      font-size: 11px;
-      font-weight: 500;
-      outline: none;
-    }
 
-    .caption-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
-    }
+
+
 
     .dock .pill-btn {
       padding: 6px 10px;
@@ -770,6 +783,78 @@
 
     .item-controls button:active { transform: scale(0.93); }
     .item-controls .danger { background: rgba(239, 68, 68, 0.12); color: #ef4444; }
+
+    .fx-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 2px 2px 0;
+      min-width: 190px;
+    }
+
+    .fx-row {
+      display: grid;
+      grid-template-columns: 72px 1fr 34px;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 0;
+    }
+
+    .fx-row label {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+
+    .fx-row input[type="range"] {
+      width: 100%;
+      height: 18px;
+      margin: 0;
+      accent-color: var(--accent);
+      background: transparent;
+      cursor: pointer;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    .fx-row input[type="range"]::-webkit-slider-runnable-track {
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.16);
+    }
+
+    .fx-row input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 10px;
+      height: 10px;
+      margin-top: -3.5px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+
+    .fx-row input[type="range"]::-moz-range-track {
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.16);
+    }
+
+    .fx-row input[type="range"]::-moz-range-thumb {
+      width: 10px;
+      height: 10px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+
+    .fx-row output {
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-muted);
+      text-align: right;
+      white-space: nowrap;
+    }
 
     .dock-btn {
       width: 34px;
