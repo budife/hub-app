@@ -670,14 +670,15 @@
     }
 
     .item-controls {
-      display: inline-flex;
-      align-items: center;
+      display: grid;
+      grid-template-columns: repeat(2, 32px);
       gap: 4px;
+      justify-content: center;
     }
 
     .item-controls button {
-      width: 28px;
-      height: 28px;
+      width: 32px;
+      height: 32px;
       border-radius: 999px;
       border: 1px solid var(--border-soft);
       background: #fff;
@@ -687,7 +688,6 @@
       cursor: pointer;
       display: grid;
       place-items: center;
-      flex-shrink: 0;
       transition: transform 0.14s ease;
     }
 
