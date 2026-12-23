@@ -176,6 +176,23 @@
 
         let apiLoaded = false;
         let apiSaveTimer: ReturnType<typeof setTimeout> | null = null;
+        let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+        function scheduleSave() {
+          if (saveTimer) clearTimeout(saveTimer);
+          saveTimer = setTimeout(() => {
+            saveTimer = null;
+            saveState();
+          }, 200);
+        }
+
+        function flushSave() {
+          if (saveTimer) {
+            clearTimeout(saveTimer);
+            saveTimer = null;
+          }
+          saveState();
+        }
 
         function serializePages() {
           return state.pages.map((page) => ({
@@ -359,10 +376,16 @@
         // A stamped card is a white frame with a ring of holes. The frame and
         // holes live in an inline SVG mask so the hole size can be driven by
         // one slider without re-rendering the book.
+        const maskCache = new Map<string, string>();
+        const MASK_CACHE_MAX = 64;
+
         function stampMaskSvg(perfSize) {
+          const size = Math.max(3, Math.min(12, perfSize));
+          const key = size.toFixed(1);
+          const cached = maskCache.get(key);
+          if (cached) return cached;
           const w = 162;
           const h = 124;
-          const size = Math.max(3, Math.min(12, perfSize));
           const r = size / 2;
           const gap = 12;
           const nx = Math.max(2, Math.round(w / gap) + 1);
@@ -379,7 +402,19 @@
             circles.push(`<circle cx='${w}' cy='${y.toFixed(1)}' r='${r.toFixed(2)}' fill='transparent'/>`);
           }
           const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'><rect width='${w}' height='${h}' fill='white'/>${circles.join("")}</svg>`;
-          return `url("data:image/svg+xml;utf8,${svg}")`;
+          const out = `url("data:image/svg+xml;utf8,${svg}")`;
+          if (maskCache.size >= MASK_CACHE_MAX) maskCache.delete(maskCache.keys().next().value);
+          maskCache.set(key, out);
+          return out;
+        }
+
+        function setCss(el: HTMLElement, name: string, value: string) {
+          if (el.style.getPropertyValue(name) === value) return;
+          el.style.setProperty(name, value);
+        }
+
+        function removeCss(el: HTMLElement, name: string) {
+          if (el.style.getPropertyValue(name)) el.style.removeProperty(name);
         }
 
         // Torn edges are generated rather than hand-typed, so the depth
@@ -423,19 +458,20 @@
           const strength = Math.max(0, Math.min(100, fx.shadowStrength)) / 100;
           const shadowOpacity = strength * 0.40;
           const shadowBlur = 8 + strength * 12;
-          el.style.setProperty("--perf-size", `${fx.perfSize}px`);
-          el.style.setProperty("--shadow-opacity", String(shadowOpacity));
-          el.style.setProperty("--shadow-blur", `${shadowBlur}px`);
+          setCss(el, "--perf-size", `${fx.perfSize}px`);
+          setCss(el, "--shadow-opacity", String(shadowOpacity));
+          setCss(el, "--shadow-blur", `${shadowBlur}px`);
           if (item.cutout === "stamp") {
-            el.style.setProperty("--stamp-mask", stampMaskSvg(fx.perfSize));
+            setCss(el, "--stamp-mask", stampMaskSvg(fx.perfSize));
           } else {
-            el.style.removeProperty("--stamp-mask");
+            removeCss(el, "--stamp-mask");
           }
           const img = el.querySelector("img");
           if (img && item.cutout === "torn") {
-            img.style.clipPath = tornPolygon(fx.tearDepth);
+            const clip = tornPolygon(fx.tearDepth);
+            if (img.style.clipPath !== clip) img.style.clipPath = clip;
           } else if (img) {
-            img.style.removeProperty("clip-path");
+            removeCss(img, "clip-path");
           }
         }
 
@@ -1046,21 +1082,13 @@
                     renderBook();
                   }
                 } else if (action === "rot-ccw") {
-                  const p = getEditingPage();
-                  const i = p?.items.find((i) => i.id === state.selectedItemId);
-                  if (i) { i.rot = (i.rot || 0) - 8; saveState(); renderBook(); }
+                  updateSelectedTransform((i) => { i.rot = (i.rot || 0) - 8; });
                 } else if (action === "rot-cw") {
-                  const p = getEditingPage();
-                  const i = p?.items.find((i) => i.id === state.selectedItemId);
-                  if (i) { i.rot = (i.rot || 0) + 8; saveState(); renderBook(); }
+                  updateSelectedTransform((i) => { i.rot = (i.rot || 0) + 8; });
                 } else if (action === "scale-up") {
-                  const p = getEditingPage();
-                  const i = p?.items.find((i) => i.id === state.selectedItemId);
-                  if (i) { i.scale = Math.min(1.8, (i.scale || 1) * 1.12); saveState(); renderBook(); }
+                  updateSelectedTransform((i) => { i.scale = Math.min(1.8, (i.scale || 1) * 1.12); });
                 } else if (action === "scale-down") {
-                  const p = getEditingPage();
-                  const i = p?.items.find((i) => i.id === state.selectedItemId);
-                  if (i) { i.scale = Math.max(0.5, (i.scale || 1) * 0.88); saveState(); renderBook(); }
+                  updateSelectedTransform((i) => { i.scale = Math.max(0.5, (i.scale || 1) * 0.88); });
                 }
               };
             dock.querySelectorAll("[data-fx]").forEach((input) => {
@@ -1079,17 +1107,27 @@
                   if (el) applyFx(el, it);
                   const out = input.closest(".fx-row")?.querySelector("output");
                   if (out) out.textContent = key === "perfSize" ? `${val.toFixed(1)}px` : key === "shadowStrength" ? `${Math.round(val)}%` : String(val);
-                  saveState();
+                  scheduleSave();
                 };
                 input.addEventListener("pointerdown", (e) => e.stopPropagation());
                 input.addEventListener("input", (e) => applyFxSlider(e));
-                input.addEventListener("change", (e) => applyFxSlider(e));
+                input.addEventListener("change", (e) => { applyFxSlider(e); flushSave(); });
               });
             });
             positionEditDock();
             scheduleEditDockPosition();
             return;
           }
+
+        function updateSelectedTransform(mutate: (i: any) => void) {
+          const p = getEditingPage();
+          const i = p?.items.find((x) => x.id === state.selectedItemId);
+          if (!i) return;
+          mutate(i);
+          const el = document.querySelector(".scrap-item.selected");
+          if (el) el.style.transform = `rotate(${i.rot || 0}deg) scale(${i.scale || 1})`;
+          saveState();
+        }
 
           // Normal mode: hide dock, show pill
           dockWrap?.classList.remove("is-open", "side-left", "side-right");

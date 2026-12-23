@@ -495,7 +495,6 @@
       position: absolute;
       cursor: grab;
       transform-origin: center center;
-      will-change: transform;
       touch-action: none;
     }
     .scrap-item:active { cursor: grabbing; }
