@@ -41,7 +41,7 @@
       flex-direction: column;
       flex: 1 1 auto;
       min-height: 0;
-      height: auto;
+      height: 100%;
       width: 100%;
       position: relative;
     }
@@ -72,10 +72,29 @@
       height: var(--page-h);
       transform-style: preserve-3d;
       transition: transform 0.72s var(--flip-ease);
-      will-change: transform;
     }
 
     .book.is-dragging { transition: none; }
+
+    .book.is-closed {
+      transform: translateX(-25%);
+    }
+
+    .book.is-finished {
+      transform: translateX(25%);
+    }
+
+    @media (max-width: 700px) and (orientation: portrait) {
+      .book.is-closed {
+        transform-origin: 75% 50%;
+        transform: translateX(-25%) scale(1.5);
+      }
+
+      .book.is-finished {
+        transform-origin: 25% 50%;
+        transform: translateX(25%) scale(1.5);
+      }
+    }
 
     .book-shadow {
       position: absolute;
@@ -84,11 +103,32 @@
       width: calc(var(--page-w) * 1.65);
       height: 44px;
       transform: translateX(-50%);
-      background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.34), transparent 72%);
+      background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.24), transparent 72%);
       filter: blur(8px);
       pointer-events: none;
       z-index: 0;
     }
+
+    #leavesContainer {
+      position: absolute;
+      inset: 0;
+      contain: layout style;
+    }
+
+    #leavesContainer::before,
+    #leavesContainer::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      z-index: 140;
+      background: linear-gradient(90deg, #d8d0bd, #e5dec9 45%, #d8d0bd);
+      pointer-events: none;
+    }
+
+    #leavesContainer::before { left: 0; }
+    #leavesContainer::after { right: 0; }
 
     .leaf {
       position: absolute;
@@ -98,9 +138,12 @@
       height: var(--page-h);
       transform-origin: left center;
       transform-style: preserve-3d;
-      will-change: transform;
       transition: transform 0.72s var(--flip-ease);
     }
+
+    /* Promote only the leaf that is actually animating; the rest stay cheap. */
+    .leaf.flipping,
+    .leaf.spring-back { will-change: transform; }
 
     .leaf.no-transition { transition: none !important; }
     .leaf.spring-back { transition: transform 0.56s var(--spring-ease); }
@@ -110,7 +153,7 @@
     .book.is-flipping .leaf:not(.flipping) .flip-zone { pointer-events: none; }
 
     .leaf.tuck-glow .face {
-      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.65), 0 18px 40px rgba(15, 23, 42, 0.24);
+      box-shadow: inset 0 0 0 3px rgba(37, 99, 235, 0.65);
     }
 
     .back-stack-ripple {
@@ -143,13 +186,15 @@
       -webkit-backface-visibility: hidden;
       overflow: hidden;
       border-radius: 2px 12px 12px 2px;
-      box-shadow: inset 12px 0 24px -18px rgba(0, 0, 0, 0.35), 0 14px 30px rgba(15, 23, 42, 0.16);
+      /* Only the inner (spine) edge carries a soft inset; no outer drop shadow. */
+      box-shadow: inset 12px 0 24px -18px rgba(39, 32, 23, 0.35);
+      contain: layout style;
     }
 
     .face.back {
       transform: rotateY(180deg);
       border-radius: 12px 2px 2px 12px;
-      box-shadow: inset -12px 0 24px -18px rgba(0, 0, 0, 0.35), 0 14px 30px rgba(15, 23, 42, 0.16);
+      box-shadow: inset -12px 0 24px -18px rgba(39, 32, 23, 0.35);
     }
 
     .face.hardcover {
@@ -183,6 +228,7 @@
       text-align: center;
       gap: 10px;
       padding: 24px;
+      position: relative;
     }
 
     .cover-kicker {
@@ -204,6 +250,112 @@
       color: rgba(248, 250, 252, 0.72);
     }
 
+    .add-page-slot {
+      position: absolute;
+      right: calc(14px * var(--book-inv, 1));
+      bottom: calc(14px * var(--book-inv, 1));
+      display: inline-flex;
+      align-items: center;
+      gap: calc(5px * var(--book-inv, 1));
+      padding: calc(5px * var(--book-inv, 1)) calc(10px * var(--book-inv, 1));
+      border: 1px solid rgba(226, 194, 128, 0.5);
+      border-radius: 999px;
+      background: rgba(226, 194, 128, 0.1);
+      color: #e2c280;
+      font: inherit;
+      font-size: calc(10px * var(--book-inv, 1));
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      cursor: pointer;
+      z-index: 2;
+      transition: background 0.18s ease, transform 0.18s ease, opacity 0.18s ease;
+    }
+
+    .add-page-slot .add-page-icon {
+      font-size: calc(14px * var(--book-inv, 1));
+      line-height: 1;
+    }
+
+    .add-page-slot:hover {
+      background: rgba(226, 194, 128, 0.24);
+    }
+
+    .add-page-slot:active {
+      transform: scale(0.96);
+    }
+
+    .face.endpaper .add-page-slot {
+      background: rgba(30, 41, 59, 0.06);
+      border-color: rgba(30, 41, 59, 0.18);
+      color: #334155;
+    }
+
+    .face.endpaper .add-page-slot:hover {
+      background: rgba(30, 41, 59, 0.12);
+    }
+
+    .book.edit-locked .add-page-slot {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .leaf.tuck-glow .face.front {
+      animation: pageTuckIn 0.8s var(--flip-ease) both;
+    }
+
+    @keyframes pageTuckIn {
+      0% {
+        opacity: 0.45;
+        transform: translateX(-22px) skewY(-1.5deg);
+      }
+      55% {
+        opacity: 1;
+        transform: translateX(2px) skewY(0.4deg);
+      }
+      100% {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    .cover-back {
+      position: relative;
+      overflow: hidden;
+    }
+
+    .cover-back .tuck-sheet {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      pointer-events: none;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.2) 50%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      transform: translateX(60%);
+    }
+
+    .cover-back .tuck-sheet.play {
+      animation: coverTuckSheen 0.9s var(--spring-ease) 0.15s 1 forwards;
+    }
+
+    @keyframes coverTuckSheen {
+      0% {
+        opacity: 0;
+        transform: translateX(60%) scaleX(0.7);
+      }
+      25% {
+        opacity: 0.9;
+      }
+      100% {
+        opacity: 0;
+        transform: translateX(-120%) scaleX(1);
+      }
+    }
+
     .face.endpaper {
       background: linear-gradient(145deg, #d7dde8, #c7d0df);
       display: flex;
@@ -222,7 +374,7 @@
     }
 
     .face.editing {
-      box-shadow: inset 0 0 0 3px var(--accent), 0 14px 30px rgba(37, 99, 235, 0.2);
+      box-shadow: inset 0 0 0 3px var(--accent);
     }
 
     .crease-sheen {
@@ -235,22 +387,56 @@
       z-index: 30;
     }
 
+    .page-label {
+      position: absolute;
+      top: calc(12px * var(--book-inv, 1));
+      left: calc(14px * var(--book-inv, 1));
+      z-index: 36;
+      color: rgba(51, 65, 85, 0.62);
+      font-size: calc(9px * var(--book-inv, 1));
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .page-edit,
     .page-done {
       position: absolute;
       top: calc(8px * var(--book-inv, 1));
       right: calc(10px * var(--book-inv, 1));
-      z-index: 40;
+      z-index: 45;
       border: 0;
-      background: var(--accent-emerald);
-      color: #fff;
+      font: inherit;
       font-size: calc(11px * var(--book-inv, 1));
       font-weight: 700;
-      padding: calc(6px * var(--book-inv, 1)) calc(12px * var(--book-inv, 1));
+      padding: calc(5px * var(--book-inv, 1)) calc(10px * var(--book-inv, 1));
       border-radius: calc(999px * var(--book-inv, 1));
       cursor: pointer;
-      box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28);
-      transition: transform 0.14s ease, box-shadow 0.14s ease;
+      transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.18s ease, opacity 0.18s ease;
     }
+
+    .page-edit {
+      color: rgba(30, 41, 59, 0.62);
+      background: rgba(255, 255, 255, 0.56);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      backdrop-filter: blur(6px);
+      opacity: 0.78;
+    }
+
+    .page-edit:hover {
+      opacity: 1;
+      background: rgba(255, 255, 255, 0.92);
+    }
+
+    .page-done {
+      background: var(--accent-emerald);
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28);
+    }
+
+    .page-edit:active,
     .page-done:active { transform: scale(0.96); }
 
     .tuck-badge {
@@ -387,13 +573,81 @@
     }
     .mini-toolbar .danger { background: rgba(239, 68, 68, 0.85); }
 
+    .page-pill {
+      align-self: center;
+      margin: 0 auto 10px;
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 5px 10px;
+      border: 1px solid rgba(15, 23, 42, 0.1);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+      color: #1e293b;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.01em;
+      pointer-events: auto;
+    }
+
+    .page-pill .pill-arrow {
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      transition: background 0.18s ease, opacity 0.18s ease;
+    }
+
+    .page-pill .pill-arrow:hover:not(:disabled) {
+      background: rgba(15, 23, 42, 0.08);
+    }
+
+    .page-pill .pill-arrow:disabled {
+      opacity: 0.28;
+      cursor: not-allowed;
+    }
+
+    .page-pill .pill-page {
+      min-width: 44px;
+      text-align: center;
+      padding: 0 2px;
+      color: #334155;
+    }
+
+    .app.is-editing .page-pill {
+      bottom: 104px;
+    }
+
     .dock-wrap {
       position: relative;
-      display: flex;
+      display: none;
       justify-content: center;
       padding: 0 12px 18px;
       z-index: 50;
       flex-shrink: 0;
+    }
+
+    .dock-wrap.is-open {
+      display: flex;
+    }
+
+    .dock-wrap:not(.is-open) {
+      display: none;
     }
 
     .dock {

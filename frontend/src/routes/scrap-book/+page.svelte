@@ -200,6 +200,7 @@
           const isEditLocked = Boolean(state.editingPageId);
           const bookEl = elementId("book");
           bookEl.classList.toggle("edit-locked", isEditLocked);
+          updateBookClasses();
 
           leaves.forEach((leaf, idx) => {
             const el = document.createElement("div");
@@ -215,8 +216,8 @@
             el.style.zIndex = baseZ;
             el.style.transform = isFlipped ? "rotateY(-180deg)" : "rotateY(0deg)";
 
-            const frontFace = buildFace(leaf.front, "front", leaf.isHardcover);
-            const backFace = buildFace(leaf.back, "back", leaf.isHardcover);
+            const frontFace = buildFace(leaf.front, "front", leaf.isHardcover, idx, leaves.length);
+            const backFace = buildFace(leaf.back, "back", leaf.isHardcover, idx, leaves.length);
 
             el.append(frontFace, backFace);
 
@@ -229,6 +230,7 @@
           renderDock();
           renderMiniToolbar();
           updateScale();
+          syncLeafVisibility();
         }
 
         function addFlipZones(el, idx, leaves) {
@@ -264,7 +266,17 @@
           });
         }
 
-        function buildFace(faceData, side, isHardcover) {
+        function syncLeafVisibility() {
+          leafEls.forEach((el, idx) => {
+            // Keep the active spread plus its two neighbours visible so the
+            // next/previous page is already painted when a drag starts.
+            const active = Math.abs(idx - state.flippedCount) <= 2;
+            el.style.visibility = active ? "" : "hidden";
+            el.style.pointerEvents = active ? "" : "none";
+          });
+        }
+
+        function buildFace(faceData, side, isHardcover, leafIdx = 0, totalLeaves = 0) {
           const face = document.createElement("div");
           face.className = `face ${side}`;
 
@@ -278,14 +290,26 @@
           }
 
           if (faceData.type === "coverBack") {
-            face.classList.add("hardcover", "back");
-            face.innerHTML = `<div class="cover-frame"><div class="cover-kicker">Arsip Selesai</div><div class="cover-title">Hub App</div><div class="cover-sub">Sampul Belakang</div></div>`;
+            face.classList.add("hardcover", "back", "cover-back");
+            face.innerHTML = `<div class="tuck-sheet ${state.newlyAddedPageIds.length ? "play" : ""}"></div><div class="cover-frame"><div class="cover-kicker">Arsip Selesai</div><div class="cover-title">Hub App</div><div class="cover-sub">Sampul Belakang</div></div><button type="button" class="add-page-slot" aria-label="Tambah Halaman"><span class="add-page-icon">+</span><span>Tambah Halaman</span></button>`;
+            face.querySelector(".add-page-slot")?.addEventListener("click", (e) => {
+              e.stopPropagation();
+              addNewPage();
+            });
             return face;
           }
 
           if (faceData.type === "endpaper") {
             face.classList.add("endpaper");
-            face.textContent = "Endpaper · Linen Guard";
+            if (leafIdx === totalLeaves - 1) {
+              face.innerHTML = `<span>Endpaper · Linen Guard</span><button type="button" class="add-page-slot" aria-label="Tambah Halaman"><span class="add-page-icon">+</span><span>Tambah Halaman</span></button>`;
+              face.querySelector(".add-page-slot")?.addEventListener("click", (e) => {
+                e.stopPropagation();
+                addNewPage();
+              });
+            } else {
+              face.textContent = "Endpaper · Linen Guard";
+            }
             return face;
           }
 
@@ -298,21 +322,22 @@
           sheen.className = "crease-sheen";
           face.appendChild(sheen);
 
-          if (isEditing) {
-            const doneBtn = document.createElement("button");
-            doneBtn.type = "button";
-            doneBtn.className = "page-done";
-            doneBtn.textContent = "✓ Selesai";
-            doneBtn.addEventListener("click", (e) => {
-              e.stopPropagation();
-              toggleEditPage(page.id);
-            });
-            face.appendChild(doneBtn);
-          }
+          const pageNumber = state.pages.findIndex((p) => p.id === page.id) + 1;
+          const pageLabel = document.createElement("div");
+          pageLabel.className = "page-label";
+          pageLabel.textContent = page.label || `Halaman ${pageNumber > 0 ? pageNumber : 1}`;
+          face.appendChild(pageLabel);
 
-          face.addEventListener("click", () => {
-            if (!state.editingPageId) toggleEditPage(page.id);
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = isEditing ? "page-done" : "page-edit";
+          editBtn.textContent = isEditing ? "✓ Selesai" : "✎ Edit";
+          editBtn.setAttribute("aria-label", isEditing ? `Selesai edit ${pageLabel.textContent}` : `Edit ${pageLabel.textContent}`);
+          editBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleEditPage(page.id);
           });
+          face.appendChild(editBtn);
 
           const badge = document.createElement("div");
           badge.className = `tuck-badge ${state.newlyAddedPageIds.includes(page.id) ? "show" : ""}`;
@@ -395,7 +420,7 @@
             if (timer) clearTimeout(timer);
             leafTimers.delete(el);
             el.style.zIndex = targetZ;
-            el.classList.remove("flipping");
+            el.classList.remove("flipping", "spring-back");
             el.removeEventListener("transitionend", onEnd);
             leafZHandlers.delete(el);
             const book = el.closest(".book");
@@ -437,6 +462,8 @@
 
           renderDock();
           syncFlipZones();
+          updateBookClasses();
+          syncLeafVisibility();
           saveState();
         }
 
@@ -504,9 +531,6 @@
             const { leafIndex: idx, el: targetEl, dir: d, velocity, lastX, lastY, startX, startY, startT } = dragFlip;
             dragFlip = null;
             book.classList.remove("is-dragging");
-            targetEl.classList.remove("flipping");
-            book.classList.remove("is-flipping");
-
             const isTap = ev?.type !== "pointercancel"
               && Math.abs(lastX - startX) < 6
               && Math.abs(lastY - startY) < 6
@@ -516,10 +540,12 @@
               const leaf = getLeaves()[idx];
               const page = idx < state.flippedCount ? leaf?.back : leaf?.front;
               if (page) {
-                const baseZ = idx < state.flippedCount ? 10 + idx : 100 - idx;
-                targetEl.style.zIndex = String(baseZ);
-                targetEl.classList.remove("no-transition");
-                toggleEditPage(page.id);
+                targetEl.style.zIndex = String(idx < state.flippedCount ? 10 + idx : 100 - idx);
+                targetEl.style.transform = idx < state.flippedCount
+                  ? "rotateY(-180deg) skewY(0deg) scaleX(1)"
+                  : "rotateY(0deg) skewY(0deg) scaleX(1)";
+                targetEl.classList.remove("no-transition", "flipping");
+                book.classList.remove("is-flipping");
                 return;
               }
             }
@@ -545,6 +571,7 @@
 
             renderDock();
             syncFlipZones();
+            updateBookClasses();
             saveState();
           };
 
@@ -603,13 +630,30 @@
           renderBook();
         }
 
+        function pageNumber(label, fallback) {
+          const m = /(\d+)/.exec(label || "");
+          return m ? Number(m[1]) : fallback;
+        }
+
         function addNewPage() {
           if (state.editingPageId) return;
+
           const n1 = state.pages.length + 1;
-          const n2 = state.pages.length + 2;
+          const n2 = n1 + 1;
           const pA = { id: `p-${Date.now()}-a`, label: `Halaman ${n1}`, items: [] };
           const pB = { id: `p-${Date.now()}-b`, label: `Halaman ${n2}`, items: [] };
           state.pages.push(pA, pB);
+
+          // The last paper leaf is immediately before the endpaper. Keep it
+          // unflipped so its front stays on the right; for an odd page count,
+          // pA fills the previous leaf's verso and pB is the new right-hand front.
+          const leaves = getLeaves();
+          const targetLeafIndex = leaves.length - 2;
+          const targetLeaf = leaves[targetLeafIndex];
+          const leftFace = leaves[targetLeafIndex - 1]?.back;
+          const rightFace = targetLeaf?.front;
+
+          state.flippedCount = targetLeafIndex;
           state.newlyAddedPageIds = [pA.id, pB.id];
 
           const ripple = elementId("backRipple");
@@ -617,11 +661,13 @@
           void ripple.offsetWidth;
           ripple.classList.add("play");
 
-          const targetLeafIndex = Math.ceil(state.pages.length / 2);
           renderBook();
+          updateBookCentering();
           saveState();
 
-          showToast(`Halaman ${n1}–${n2} ditambahkan di bagian belakang`, () => {
+          const leftLabel = leftFace?.type === "paper" ? leftFace.page.label : `Halaman ${n1}`;
+          const rightLabel = rightFace?.type === "paper" ? rightFace.page.label : `Halaman ${n2}`;
+          showToast(`Halaman ${pageNumber(leftLabel, n1)}–${pageNumber(rightLabel, n2)} ditambahkan di bagian belakang`, () => {
             flipTo(targetLeafIndex);
           });
 
@@ -630,6 +676,31 @@
             document.querySelectorAll(".leaf.tuck-glow").forEach((n) => n.classList.remove("tuck-glow"));
             document.querySelectorAll(".tuck-badge.show").forEach((n) => n.classList.remove("show"));
           }, 2400);
+        }
+
+        function updateBookCentering() {
+          // Keep book classes in sync after structural changes
+          updateBookClasses();
+
+          const leaves = getLeaves();
+          const target = state.flippedCount;
+          if (target < 0 || target >= leaves.length - 1) return;
+
+          // Re-apply the spread z-order after renderBook replaces leafEls.
+          const newZ = Math.max(100 - target, 100 - (leaves.length - 1) + 1);
+          const endZ = Math.min(100 - (leaves.length - 1), newZ - 1);
+          leafEls.forEach((el, idx) => {
+            const zIndex = idx < state.flippedCount
+              ? 10 + idx
+              : idx === state.flippedCount
+                ? newZ
+                : idx === leaves.length - 1
+                  ? endZ
+                  : 100 - idx;
+            el.style.zIndex = String(zIndex);
+            el.dataset.spreadZ = String(zIndex);
+          });
+          syncLeafVisibility();
         }
 
         let toastTimer = null;
@@ -648,10 +719,14 @@
 
         function renderDock() {
           const dock = elementId("dock");
+          const dockWrap = document.querySelector(".dock-wrap");
+          const app = document.querySelector(".app");
           const totalLeaves = getLeaves().length;
           const isEditing = Boolean(state.editingPageId);
 
           if (isEditing) {
+            dockWrap?.classList.add("is-open");
+            app?.classList.add("is-editing");
             dock.innerHTML = `
               <div class="segmented">
                 ${["polaroid", "stamp", "zigzag", "torn"].map((c) => {
@@ -684,19 +759,20 @@
             return;
           }
 
-          const statusLabel = `${state.flippedCount} / ${totalLeaves}`;
+          // Normal mode: hide dock, show pill
+          dockWrap?.classList.remove("is-open");
+          app?.classList.remove("is-editing");
+          dock.innerHTML = "";
 
-          dock.innerHTML = `
-            <button id="prevBtn" class="dock-btn" type="button" ${state.flippedCount <= 0 ? "disabled" : ""}>←</button>
-            <span class="page-indicator">${statusLabel}</span>
-            <button id="nextBtn" class="dock-btn" type="button" ${state.flippedCount >= totalLeaves ? "disabled" : ""}>→</button>
-            <div class="divider"></div>
-            <button id="addPageBtn" class="pill-btn pill-primary" type="button">+ Halaman Baru</button>
-          `;
+          const statusLabel = `${Math.max(1, state.flippedCount)} / ${totalLeaves}`;
 
-          elementId("prevBtn").onclick = () => flipTo(state.flippedCount - 1);
-          elementId("nextBtn").onclick = () => flipTo(state.flippedCount + 1);
-          elementId("addPageBtn").onclick = addNewPage;
+          // Update floating pill
+          const pillInd = elementId("pageIndicator");
+          if (pillInd) pillInd.textContent = statusLabel;
+          const prevPill = elementId("prevPillBtn");
+          const nextPill = elementId("nextPillBtn");
+          if (prevPill) prevPill.disabled = state.flippedCount <= 0;
+          if (nextPill) nextPill.disabled = state.flippedCount >= totalLeaves;
         }
 
         function renderMiniToolbar() {
@@ -718,12 +794,21 @@
           };
         }
 
+        function updateBookClasses() {
+          const bookEl = elementId("book");
+          if (!bookEl) return;
+          const totalLeaves = getLeaves().length;
+          bookEl.classList.toggle("is-closed", state.flippedCount === 0);
+          bookEl.classList.toggle("is-finished", totalLeaves > 0 && state.flippedCount >= totalLeaves);
+        }
+
         function updateScale() {
           const stage = elementId("stage");
           const scaler = elementId("bookScaler");
-          const sw = stage.clientWidth - 36;
-          const sh = stage.clientHeight - 36;
-          const scale = Math.min(1, sw / 860, sh / 580);
+          const gutter = 16;
+          const sw = stage.clientWidth - gutter;
+          const sh = stage.clientHeight - gutter;
+          const scale = Math.min(1.15, sw / 860, sh / 580);
           const applied = Math.max(0.36, scale);
           scaler.style.transform = `translate(-50%, -50%) scale(${applied})`;
           scaler.style.setProperty("--book-inv", String(1 / applied));
@@ -819,6 +904,8 @@
           const ro = new ResizeObserver(scheduleScale);
           ro.observe(elementId("stage"));
         }
+        elementId("prevPillBtn").onclick = () => flipTo(state.flippedCount - 1);
+        elementId("nextPillBtn").onclick = () => flipTo(state.flippedCount + 1);
         renderBook();
 
         async function loadApiPages() {
@@ -884,6 +971,12 @@
         </div>
       </div>
     </main>
+
+    <div id="pagePill" class="page-pill" aria-label="Navigasi halaman">
+      <button id="prevPillBtn" class="pill-arrow" type="button" aria-label="Halaman sebelumnya">←</button>
+      <span id="pageIndicator" class="pill-page">1 / 1</span>
+      <button id="nextPillBtn" class="pill-arrow" type="button" aria-label="Halaman berikutnya">→</button>
+    </div>
 
     <div id="miniToolbar" class="mini-toolbar">
       <button type="button" data-rot="-8">↺ Miring</button>
