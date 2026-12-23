@@ -17,6 +17,8 @@
     y: number;
     rot: number;
     scale: number;
+    perfSize?: number;
+    shadowStrength?: number;
     fx?: {
       perforation?: number;
       tearDepth?: number;
@@ -100,6 +102,38 @@
           ];
         }
 
+        const PERF_DEFAULT = 6.2;
+        const SHADOW_DEFAULT = 45;
+
+        function ensureFx(item) {
+          if (!item.fx) item.fx = {};
+          if (typeof item.perfSize !== "number") {
+            item.perfSize = typeof item.fx.perforation === "number"
+              ? Math.round((3 + (item.fx.perforation / 100) * 9) * 10) / 10
+              : PERF_DEFAULT;
+          }
+          if (typeof item.shadowStrength !== "number") {
+            if (typeof item.fx.shadowStrength === "number") {
+              item.shadowStrength = item.fx.shadowStrength;
+            } else if (typeof item.fx.shadowOpacity === "number") {
+              item.shadowStrength = Math.round((item.fx.shadowOpacity / 0.4) * 100);
+            } else {
+              item.shadowStrength = SHADOW_DEFAULT;
+            }
+          }
+          item.perfSize = Math.max(3, Math.min(12, item.perfSize));
+          item.shadowStrength = Math.max(0, Math.min(100, item.shadowStrength));
+          if (typeof item.fx.tearDepth !== "number") item.fx.tearDepth = 55;
+          return item;
+        }
+
+        function normalizePages(pages) {
+          (pages || []).forEach((page) => {
+            (page.items || []).forEach(ensureFx);
+          });
+          return pages;
+        }
+
         function loadState() {
           try {
             const raw = localStorage.getItem(STORAGE_KEY);
@@ -107,7 +141,7 @@
               const parsed = JSON.parse(raw);
               if (Array.isArray(parsed.pages) && parsed.pages.length >= 2) {
                 return {
-                  pages: parsed.pages,
+                  pages: normalizePages(parsed.pages),
                   flippedCount: Number(parsed.flippedCount) || 0,
                   activeCutout: parsed.activeCutout || "polaroid",
                   editingPageId: null,
@@ -118,7 +152,7 @@
             }
           } catch (_) {}
           return {
-            pages: createDefaultPages(),
+            pages: normalizePages(createDefaultPages()),
             flippedCount: 0,
             activeCutout: "polaroid",
             editingPageId: null,
@@ -158,6 +192,8 @@
               y: item.y,
               rot: item.rot ?? 0,
               scale: item.scale ?? 1,
+              perfSize: item.perfSize ?? PERF_DEFAULT,
+              shadowStrength: item.shadowStrength ?? SHADOW_DEFAULT,
               fx: item.fx || undefined,
             })),
           }));
@@ -307,38 +343,28 @@
           return btn;
         }
 
-        const SHADOW_DEFAULTS = {
-          polaroid: [0.16, 18],
-          stamp: [0.2, 12],
-          zigzag: [0.2, 14],
-          torn: [0.2, 14],
-          none: [0.16, 12],
-        };
-
-        function makeFx(cutout) {
-          const [op, blur] = SHADOW_DEFAULTS[cutout] || SHADOW_DEFAULTS.none;
-          return { perforation: 60, tearDepth: 55, shadowOpacity: op, shadowBlur: blur };
+        function makeFx() {
+          return { tearDepth: 55 };
         }
 
         function fxForItem(item) {
-          const c = item.cutout || "none";
-          const [op, blur] = SHADOW_DEFAULTS[c] || SHADOW_DEFAULTS.none;
+          ensureFx(item);
           return {
-            perforation: Number(item.fx?.perforation ?? 60),
-            tearDepth: Number(item.fx?.tearDepth ?? 55),
-            shadowOpacity: Number(item.fx?.shadowOpacity ?? op),
-            shadowBlur: Number(item.fx?.shadowBlur ?? blur),
+            perfSize: item.perfSize,
+            shadowStrength: item.shadowStrength,
+            tearDepth: item.fx.tearDepth,
           };
         }
 
         // A stamped card is a white frame with a ring of holes. The frame and
-        // holes live in an inline SVG mask so the perforation density can be
-        // driven by one slider without re-rendering the book.
-        function stampMaskSvg(p) {
+        // holes live in an inline SVG mask so the hole size can be driven by
+        // one slider without re-rendering the book.
+        function stampMaskSvg(perfSize) {
           const w = 162;
           const h = 124;
-          const gap = 7 + (p / 100) * 11;
-          const r = 2 + (p / 100) * 2.5;
+          const size = Math.max(3, Math.min(12, perfSize));
+          const r = size / 2;
+          const gap = 12;
           const nx = Math.max(2, Math.round(w / gap) + 1);
           const ny = Math.max(2, Math.round(h / gap) + 1);
           const circles = [];
@@ -394,10 +420,14 @@
 
         function applyFx(el, item) {
           const fx = fxForItem(item);
-          el.style.setProperty("--shadow-opacity", String(fx.shadowOpacity));
-          el.style.setProperty("--shadow-blur", `${fx.shadowBlur}px`);
+          const strength = Math.max(0, Math.min(100, fx.shadowStrength)) / 100;
+          const shadowOpacity = strength * 0.40;
+          const shadowBlur = 8 + strength * 12;
+          el.style.setProperty("--perf-size", `${fx.perfSize}px`);
+          el.style.setProperty("--shadow-opacity", String(shadowOpacity));
+          el.style.setProperty("--shadow-blur", `${shadowBlur}px`);
           if (item.cutout === "stamp") {
-            el.style.setProperty("--stamp-mask", stampMaskSvg(fx.perforation));
+            el.style.setProperty("--stamp-mask", stampMaskSvg(fx.perfSize));
           } else {
             el.style.removeProperty("--stamp-mask");
           }
@@ -943,7 +973,10 @@
             app?.classList.toggle("editing-right", side === "right");
             const page = getEditingPage();
             const item = page?.items.find((i) => i.id === state.selectedItemId);
-            const fx = item && item.kind === "photo" ? fxForItem(item) : null;
+            const fx = item && item.kind === "photo" ? fxForItem(item) : { perfSize: PERF_DEFAULT, shadowStrength: SHADOW_DEFAULT, tearDepth: 55 };
+            const isPhoto = Boolean(item && item.kind === "photo");
+            const perfDisabled = !isPhoto || item.cutout !== "stamp";
+            const shadowDisabled = !isPhoto;
             dock.innerHTML = `
               <div class="segmented">
                 ${["polaroid", "stamp", "zigzag", "torn"].map((c) => {
@@ -953,6 +986,18 @@
               </div>
               <button id="uploadBtn" class="pill-btn pill-blue" type="button">Foto</button>
               <button id="stickerBtn" class="pill-btn pill-primary" type="button">+ Stiker</button>
+              <div class="fx-panel${isPhoto ? "" : " is-disabled"}">
+                <div class="fx-row">
+                  <label for="perfSlider">Lubang Perforasi</label>
+                  <input id="perfSlider" type="range" min="3" max="12" step="0.2" value="${fx.perfSize}" data-fx="perfSize" aria-label="Lubang Perforasi" ${perfDisabled ? "disabled" : ""}>
+                  <output>${fx.perfSize.toFixed(1)}px</output>
+                </div>
+                <div class="fx-row">
+                  <label for="shadowSlider">Kekuatan Bayangan</label>
+                  <input id="shadowSlider" type="range" min="0" max="100" step="1" value="${fx.shadowStrength}" data-fx="shadowStrength" aria-label="Kekuatan Bayangan" ${shadowDisabled ? "disabled" : ""}>
+                  <output>${Math.round(fx.shadowStrength)}%</output>
+                </div>
+              </div>
               ${item ? `
 <div class="divider"></div>
 <div class="item-controls">
@@ -962,14 +1007,6 @@
   <button type="button" data-action="scale-down">-</button>
   <button type="button" class="danger" data-action="delete">🗑</button>
 </div>
-${item.kind === "photo" ? `
-<div class="fx-panel">
-  ${item.cutout === "stamp" ? `<div class="fx-row"><label>Perforasi</label><input type="range" min="0" max="100" step="1" value="${fx.perforation}" data-fx="perforation" aria-label="Ukuran perforasi"><output>${fx.perforation}</output></div>` : ""}
-  ${item.cutout === "torn" ? `<div class="fx-row"><label>Kedalaman</label><input type="range" min="0" max="100" step="1" value="${fx.tearDepth}" data-fx="tearDepth" aria-label="Kedalaman sobekan"><output>${fx.tearDepth}</output></div>` : ""}
-  <div class="fx-row"><label>Bayangan</label><input type="range" min="0" max="100" step="1" value="${Math.round(fx.shadowOpacity * 100)}" data-fx="shadowOpacity" aria-label="Opacity bayangan"><output>${Math.round(fx.shadowOpacity * 100)}</output></div>
-  <div class="fx-row"><label>Blur</label><input type="range" min="0" max="40" step="1" value="${fx.shadowBlur}" data-fx="shadowBlur" aria-label="Blur bayangan"><output>${fx.shadowBlur}px</output></div>
-</div>
-` : ""}
 ` : ""}
             `;
 
@@ -981,9 +1018,7 @@ ${item.kind === "photo" ? `
                   const item = p?.items.find((i) => i.id === state.selectedItemId);
                   if (item && item.kind === "photo") {
                     item.cutout = state.activeCutout;
-                    item.fx = item.fx || {};
-                    if (item.cutout === "stamp" && typeof item.fx.perforation !== "number") item.fx.perforation = 60;
-                    if (item.cutout === "torn" && typeof item.fx.tearDepth !== "number") item.fx.tearDepth = 55;
+                    ensureFx(item);
                   }
                 }
                 saveState();
@@ -1035,16 +1070,15 @@ ${item.kind === "photo" ? `
                   const p = getEditingPage();
                   const it = p?.items.find((i) => i.id === state.selectedItemId);
                   if (!it || it.kind !== "photo") return;
-                  it.fx = it.fx || {};
+                  ensureFx(it);
                   const val = Number(input.value);
-                  if (key === "perforation") it.fx.perforation = val;
+                  if (key === "perfSize") it.perfSize = val;
+                  else if (key === "shadowStrength") it.shadowStrength = val;
                   else if (key === "tearDepth") it.fx.tearDepth = val;
-                  else if (key === "shadowOpacity") it.fx.shadowOpacity = val / 100;
-                  else if (key === "shadowBlur") it.fx.shadowBlur = val;
                   const el = document.querySelector(".scrap-item.selected");
                   if (el) applyFx(el, it);
                   const out = input.closest(".fx-row")?.querySelector("output");
-                  if (out) out.textContent = key === "shadowBlur" ? `${val}px` : String(val);
+                  if (out) out.textContent = key === "perfSize" ? `${val.toFixed(1)}px` : key === "shadowStrength" ? `${Math.round(val)}%` : String(val);
                   saveState();
                 };
                 input.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -1145,7 +1179,9 @@ ${item.kind === "photo" ? `
               id: "ph-" + Date.now() + "-" + idx,
               kind: "photo",
               cutout: state.activeCutout,
-              fx: makeFx(state.activeCutout),
+              fx: makeFx(),
+              perfSize: PERF_DEFAULT,
+              shadowStrength: SHADOW_DEFAULT,
               src,
               caption: file.name.replace(/\.[^.]+$/, ""),
               x: 48 + idx * 20,

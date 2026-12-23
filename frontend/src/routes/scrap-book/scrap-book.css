@@ -789,12 +789,16 @@
       flex-direction: column;
       gap: 4px;
       padding: 2px 2px 0;
-      min-width: 190px;
+      min-width: 250px;
     }
+
+    .fx-panel.is-disabled { opacity: 0.45; }
+    .fx-panel.is-disabled input[type="range"] { cursor: not-allowed; }
+    .fx-row input[type="range"]:disabled { opacity: 0.45; }
 
     .fx-row {
       display: grid;
-      grid-template-columns: 72px 1fr 34px;
+      grid-template-columns: 120px 1fr 44px;
       align-items: center;
       gap: 6px;
       padding: 2px 0;
