@@ -130,6 +130,12 @@
     #leavesContainer::before { left: 0; }
     #leavesContainer::after { right: 0; }
 
+    /* Cover closed: no paper-stack edge bleeding from the leaves container. */
+    .book.is-closed #leavesContainer::before,
+    .book.is-closed #leavesContainer::after {
+      opacity: 0;
+    }
+
     .leaf {
       position: absolute;
       top: 0;

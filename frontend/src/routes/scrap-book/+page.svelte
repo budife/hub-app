@@ -891,6 +891,8 @@
           const totalLeaves = getLeaves().length;
           bookEl.classList.toggle("is-closed", state.flippedCount === 0);
           bookEl.classList.toggle("is-finished", totalLeaves > 0 && state.flippedCount >= totalLeaves);
+          const ripple = elementId("backRipple");
+          if (ripple && state.flippedCount === 0) ripple.classList.remove("play");
         }
 
         function updateScale() {
