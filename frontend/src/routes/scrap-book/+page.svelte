@@ -230,7 +230,6 @@
           });
 
           renderDock();
-          renderMiniToolbar();
           updateScale();
           syncLeafVisibility();
         }
@@ -379,7 +378,7 @@
               if (!isEditing) return;
               e.stopPropagation();
               state.selectedItemId = item.id;
-              renderMiniToolbar();
+              renderDock();
               document.querySelectorAll(".scrap-item").forEach((n) => n.classList.remove("selected"));
               el.classList.add("selected");
 
@@ -775,6 +774,10 @@
 
         function renderDock() {
           const dock = elementId("dock");
+          if (dock) {
+            dock.onpointerdown = (e) => e.stopPropagation();
+            dock.onclick = (e) => e.stopPropagation();
+          }
           const dockWrap = document.querySelector(".dock-wrap");
           const app = document.querySelector(".app");
           const totalLeaves = getLeaves().length;
@@ -788,6 +791,8 @@
             app?.classList.add("is-editing");
             app?.classList.toggle("editing-left", side === "left");
             app?.classList.toggle("editing-right", side === "right");
+            const page = getEditingPage();
+            const item = page?.items.find((i) => i.id === state.selectedItemId);
             dock.innerHTML = `
               <div class="segmented">
                 ${["polaroid", "stamp", "zigzag", "torn"].map((c) => {
@@ -797,6 +802,16 @@
               </div>
               <button id="uploadBtn" class="pill-btn pill-blue" type="button">Foto</button>
               <button id="stickerBtn" class="pill-btn pill-primary" type="button">+ Stiker</button>
+              ${item ? `
+<div class="divider"></div>
+<div class="item-controls">
+  <button type="button" data-action="rot-ccw">↺</button>
+  <button type="button" data-action="rot-cw">↻</button>
+  <button type="button" data-action="scale-up">+</button>
+  <button type="button" data-action="scale-down">-</button>
+  <button type="button" class="danger" data-action="delete">🗑</button>
+</div>
+` : ""}
             `;
 
             dock.querySelectorAll("[data-cutout]").forEach((btn) => {
@@ -817,6 +832,38 @@
               e.stopPropagation();
               elementId("stickerPopover").classList.toggle("show");
             };
+            dock.querySelectorAll("[data-action]").forEach((btn) => {
+              const action = btn.dataset.action;
+              btn.onclick = (e) => {
+                e.stopPropagation();
+                if (action === "delete") {
+                  const p = getEditingPage();
+                  const item = p?.items.find((i) => i.id === state.selectedItemId);
+                  if (p && item) {
+                    p.items = p.items.filter((i) => i.id !== item.id);
+                    state.selectedItemId = null;
+                    saveState();
+                    renderBook();
+                  }
+                } else if (action === "rot-ccw") {
+                  const p = getEditingPage();
+                  const i = p?.items.find((i) => i.id === state.selectedItemId);
+                  if (i) { i.rot = (i.rot || 0) - 8; saveState(); renderBook(); }
+                } else if (action === "rot-cw") {
+                  const p = getEditingPage();
+                  const i = p?.items.find((i) => i.id === state.selectedItemId);
+                  if (i) { i.rot = (i.rot || 0) + 8; saveState(); renderBook(); }
+                } else if (action === "scale-up") {
+                  const p = getEditingPage();
+                  const i = p?.items.find((i) => i.id === state.selectedItemId);
+                  if (i) { i.scale = Math.min(1.8, (i.scale || 1) * 1.12); saveState(); renderBook(); }
+                } else if (action === "scale-down") {
+                  const p = getEditingPage();
+                  const i = p?.items.find((i) => i.id === state.selectedItemId);
+                  if (i) { i.scale = Math.max(0.5, (i.scale || 1) * 0.88); saveState(); renderBook(); }
+                }
+              };
+            });
             positionEditDock();
             scheduleEditDockPosition();
             return;
@@ -836,25 +883,6 @@
           const nextPill = elementId("nextPillBtn");
           if (prevPill) prevPill.disabled = state.flippedCount <= 0;
           if (nextPill) nextPill.disabled = state.flippedCount >= totalLeaves;
-        }
-
-        function renderMiniToolbar() {
-          const bar = elementId("miniToolbar");
-          const page = getEditingPage();
-          const item = page?.items.find((i) => i.id === state.selectedItemId);
-          bar.classList.toggle("show", Boolean(item));
-          if (!item) return;
-
-          bar.querySelector("[data-rot='-8']").onclick = () => { item.rot = (item.rot || 0) - 8; saveState(); renderBook(); };
-          bar.querySelector("[data-rot='8']").onclick = () => { item.rot = (item.rot || 0) + 8; saveState(); renderBook(); };
-          bar.querySelector("[data-scale='1.12']").onclick = () => { item.scale = Math.min(1.8, (item.scale || 1) * 1.12); saveState(); renderBook(); };
-          bar.querySelector("[data-scale='0.88']").onclick = () => { item.scale = Math.max(0.5, (item.scale || 1) * 0.88); saveState(); renderBook(); };
-          bar.querySelector("[data-del='1']").onclick = () => {
-            page.items = page.items.filter((i) => i.id !== item.id);
-            state.selectedItemId = null;
-            saveState();
-            renderBook();
-          };
         }
 
         function updateBookClasses() {
@@ -1040,14 +1068,6 @@
       <button id="prevPillBtn" class="pill-arrow" type="button" aria-label="Halaman sebelumnya">←</button>
       <span id="pageIndicator" class="pill-page">1 / 1</span>
       <button id="nextPillBtn" class="pill-arrow" type="button" aria-label="Halaman berikutnya">→</button>
-    </div>
-
-    <div id="miniToolbar" class="mini-toolbar">
-      <button type="button" data-rot="-8">↺ Miring</button>
-      <button type="button" data-rot="8">↻ Miring</button>
-      <button type="button" data-scale="1.12">+ Besar</button>
-      <button type="button" data-scale="0.88">- Kecil</button>
-      <button type="button" class="danger" data-del="1">Hapus</button>
     </div>
 
     <div id="stickerPopover" class="sticker-popover">

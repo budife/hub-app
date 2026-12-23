@@ -559,41 +559,6 @@
     .flip-zone.flipped { width: 100%; top: 0; bottom: 0; cursor: grab; z-index: 22; }
     .book.edit-locked .flip-zone { display: none; }
 
-    .mini-toolbar {
-      position: fixed;
-      top: 68px;
-      left: 50%;
-      transform: translateX(-50%) translateY(-8px);
-      display: none;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 10px;
-      border-radius: 999px;
-      background: rgba(15, 23, 42, 0.9);
-      color: #fff;
-      backdrop-filter: blur(10px);
-      z-index: 55;
-      font-size: 11px;
-      opacity: 0;
-      transition: opacity 0.18s ease, transform 0.18s ease;
-    }
-    .mini-toolbar.show {
-      display: inline-flex;
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }
-    .mini-toolbar button {
-      border: 0;
-      background: rgba(255, 255, 255, 0.14);
-      color: #fff;
-      padding: 4px 8px;
-      border-radius: 999px;
-      cursor: pointer;
-      font-size: 11px;
-      font-weight: 600;
-    }
-    .mini-toolbar .danger { background: rgba(239, 68, 68, 0.85); }
-
     .page-pill {
       align-self: center;
       margin: 0 auto 10px;
@@ -703,6 +668,31 @@
       font-size: 11px;
       text-align: center;
     }
+
+    .item-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .item-controls button {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: 1px solid var(--border-soft);
+      background: #fff;
+      color: var(--ink-main);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      transition: transform 0.14s ease;
+    }
+
+    .item-controls button:active { transform: scale(0.93); }
+    .item-controls .danger { background: rgba(239, 68, 68, 0.12); color: #ef4444; }
 
     .dock-btn {
       width: 34px;
