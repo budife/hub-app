@@ -222,6 +222,8 @@
             el.append(frontFace, backFace);
 
             addFlipZones(el, idx, leaves);
+            if (leaf.front.type === "paper") el.append(buildPageAction(leaf.front.page, "front"));
+            if (leaf.back.type === "paper") el.append(buildPageAction(leaf.back.page, "back"));
 
             container.appendChild(el);
             leafEls.push(el);
@@ -276,6 +278,29 @@
           });
         }
 
+        function getPageDisplayNumber(page) {
+          const idx = state.pages.findIndex((p) => p.id === page.id);
+          return idx >= 0 ? idx + 1 : pageNumber(page.label, 1);
+        }
+
+        function buildPageAction(page, side) {
+          const isEditing = state.editingPageId === page.id;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `${isEditing ? "page-done" : "page-edit"} page-action ${side === "back" ? "is-back" : "is-front"}`;
+          btn.textContent = isEditing ? "✓ Selesai" : "✎ Edit";
+          btn.dataset.pageId = page.id;
+          const num = getPageDisplayNumber(page);
+          btn.setAttribute("aria-label", isEditing ? `Selesai edit Halaman ${num}` : `Edit Halaman ${num}`);
+          const stop = (e) => e.stopPropagation();
+          btn.addEventListener("pointerdown", stop);
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleEditPage(page.id);
+          });
+          return btn;
+        }
+
         function buildFace(faceData, side, isHardcover, leafIdx = 0, totalLeaves = 0) {
           const face = document.createElement("div");
           face.className = `face ${side}`;
@@ -322,22 +347,10 @@
           sheen.className = "crease-sheen";
           face.appendChild(sheen);
 
-          const pageNumber = state.pages.findIndex((p) => p.id === page.id) + 1;
-          const pageLabel = document.createElement("div");
-          pageLabel.className = "page-label";
-          pageLabel.textContent = page.label || `Halaman ${pageNumber > 0 ? pageNumber : 1}`;
-          face.appendChild(pageLabel);
-
-          const editBtn = document.createElement("button");
-          editBtn.type = "button";
-          editBtn.className = isEditing ? "page-done" : "page-edit";
-          editBtn.textContent = isEditing ? "✓ Selesai" : "✎ Edit";
-          editBtn.setAttribute("aria-label", isEditing ? `Selesai edit ${pageLabel.textContent}` : `Edit ${pageLabel.textContent}`);
-          editBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            toggleEditPage(page.id);
-          });
-          face.appendChild(editBtn);
+          const pageNumberEl = document.createElement("div");
+          pageNumberEl.className = "page-number";
+          pageNumberEl.textContent = String(getPageDisplayNumber(page));
+          face.appendChild(pageNumberEl);
 
           const badge = document.createElement("div");
           badge.className = `tuck-badge ${state.newlyAddedPageIds.includes(page.id) ? "show" : ""}`;
@@ -718,6 +731,48 @@
           toastTimer = setTimeout(() => toast.classList.remove("show"), 4200);
         }
 
+        function getEditingSide(pageId) {
+          const pageIdx = state.pages.findIndex((p) => p.id === pageId);
+          if (pageIdx < 0) return "right";
+          const leafIdx = 1 + Math.floor(pageIdx / 2);
+          return leafIdx === state.flippedCount ? "right" : "left";
+        }
+
+        let editDockRaf = 0;
+        function positionEditDock() {
+          const wrap = document.querySelector(".dock-wrap");
+          const app = document.querySelector(".app");
+          if (!wrap || !wrap.classList.contains("is-open")) return;
+          const bookEl = elementId("book");
+          if (!bookEl) return;
+          const rect = bookEl.getBoundingClientRect();
+          const gap = 18;
+          const margin = 8;
+          const w = wrap.offsetWidth;
+          const h = wrap.offsetHeight;
+          const side = wrap.classList.contains("side-left") ? "left" : "right";
+          const rawX = side === "left" ? rect.left - gap - w : rect.right + gap;
+          const x = Math.max(margin, Math.min(window.innerWidth - w - margin, rawX));
+          const centerY = rect.top + rect.height / 2;
+          const y = Math.max(margin + h / 2, Math.min(window.innerHeight - margin - h / 2, centerY));
+          wrap.style.left = `${x}px`;
+          wrap.style.top = `${y}px`;
+          if (app) {
+            app.style.setProperty("--dock-x", `${x}px`);
+            app.style.setProperty("--dock-y", `${y}px`);
+            app.style.setProperty("--dock-w", `${w}px`);
+            app.style.setProperty("--dock-h", `${h}px`);
+          }
+        }
+
+        function scheduleEditDockPosition() {
+          if (editDockRaf) cancelAnimationFrame(editDockRaf);
+          editDockRaf = requestAnimationFrame(() => {
+            editDockRaf = 0;
+            positionEditDock();
+          });
+        }
+
         function renderDock() {
           const dock = elementId("dock");
           const dockWrap = document.querySelector(".dock-wrap");
@@ -726,8 +781,13 @@
           const isEditing = Boolean(state.editingPageId);
 
           if (isEditing) {
+            const side = getEditingSide(state.editingPageId);
             dockWrap?.classList.add("is-open");
+            dockWrap?.classList.toggle("side-left", side === "left");
+            dockWrap?.classList.toggle("side-right", side === "right");
             app?.classList.add("is-editing");
+            app?.classList.toggle("editing-left", side === "left");
+            app?.classList.toggle("editing-right", side === "right");
             dock.innerHTML = `
               <div class="segmented">
                 ${["polaroid", "stamp", "zigzag", "torn"].map((c) => {
@@ -757,12 +817,14 @@
               e.stopPropagation();
               elementId("stickerPopover").classList.toggle("show");
             };
+            positionEditDock();
+            scheduleEditDockPosition();
             return;
           }
 
           // Normal mode: hide dock, show pill
-          dockWrap?.classList.remove("is-open");
-          app?.classList.remove("is-editing");
+          dockWrap?.classList.remove("is-open", "side-left", "side-right");
+          app?.classList.remove("is-editing", "editing-left", "editing-right");
           dock.innerHTML = "";
 
           const statusLabel = `${Math.max(1, state.flippedCount)} / ${totalLeaves}`;
@@ -813,6 +875,7 @@
           const applied = Math.max(0.36, scale);
           scaler.style.transform = `translate(-50%, -50%) scale(${applied})`;
           scaler.style.setProperty("--book-inv", String(1 / applied));
+          if (state.editingPageId) scheduleEditDockPosition();
         }
 
         function compressImage(file) {
