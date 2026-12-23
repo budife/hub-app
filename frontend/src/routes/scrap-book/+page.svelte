@@ -270,7 +270,7 @@
           leafEls.forEach((el, idx) => {
             // Keep the active spread plus its two neighbours visible so the
             // next/previous page is already painted when a drag starts.
-            const active = Math.abs(idx - state.flippedCount) <= 2;
+            const active = Math.abs(idx - state.flippedCount) <= 2 || el.classList.contains("flipping");
             el.style.visibility = active ? "" : "hidden";
             el.style.pointerEvents = active ? "" : "none";
           });
@@ -423,6 +423,7 @@
             el.classList.remove("flipping", "spring-back");
             el.removeEventListener("transitionend", onEnd);
             leafZHandlers.delete(el);
+            syncLeafVisibility();
             const book = el.closest(".book");
             if (book && !book.querySelector(".leaf.flipping")) book.classList.remove("is-flipping");
           };
