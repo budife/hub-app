@@ -381,7 +381,7 @@
 
         function stampMaskSvg(perfSize) {
           const size = Math.max(3, Math.min(12, perfSize));
-          const key = size.toFixed(1);
+          const key = String(size);
           const cached = maskCache.get(key);
           if (cached) return cached;
           const w = 162;
@@ -1257,6 +1257,10 @@
         };
 
         window.addEventListener("resize", scheduleScale, { passive: true });
+        window.addEventListener("pagehide", flushSave);
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "hidden") flushSave();
+        });
         if ("ResizeObserver" in window) {
           const ro = new ResizeObserver(scheduleScale);
           ro.observe(elementId("stage"));
