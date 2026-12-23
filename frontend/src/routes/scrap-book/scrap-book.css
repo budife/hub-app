@@ -508,24 +508,69 @@
     }
 
     .cutout-stamp {
-      background: #fff;
-      padding: 6px;
-      border: 2px dashed rgba(15, 23, 42, 0.28);
+      position: relative;
+      display: inline-block;
       box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14);
     }
 
-    .cutout-zigzag {
+    .cutout-stamp::before {
+      content: "";
+      position: absolute;
+      inset: -6px;
       background: #fff;
-      padding: 6px;
-      clip-path: polygon(0% 4%, 5% 0%, 10% 4%, 15% 0%, 20% 4%, 25% 0%, 30% 4%, 35% 0%, 40% 4%, 45% 0%, 50% 4%, 55% 0%, 60% 4%, 65% 0%, 70% 4%, 75% 0%, 80% 4%, 85% 0%, 90% 4%, 95% 0%, 100% 4%, 100% 96%, 95% 100%, 90% 96%, 85% 100%, 80% 96%, 75% 100%, 70% 96%, 65% 100%, 60% 96%, 55% 100%, 50% 96%, 45% 100%, 40% 96%, 35% 100%, 30% 96%, 25% 100%, 20% 96%, 15% 100%, 10% 96%, 5% 100%, 0% 96%);
+      -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='162' height='124' viewBox='0 0 162 124'><rect width='162' height='124' fill='white'/> <circle cx='6' cy='6' r='3.5' fill='black'/> <circle cx='18' cy='6' r='3.5' fill='black'/> <circle cx='30' cy='6' r='3.5' fill='black'/> <circle cx='42' cy='6' r='3.5' fill='black'/> <circle cx='54' cy='6' r='3.5' fill='black'/> <circle cx='66' cy='6' r='3.5' fill='black'/> <circle cx='78' cy='6' r='3.5' fill='black'/> <circle cx='90' cy='6' r='3.5' fill='black'/> <circle cx='102' cy='6' r='3.5' fill='black'/> <circle cx='114' cy='6' r='3.5' fill='black'/> <circle cx='126' cy='6' r='3.5' fill='black'/> <circle cx='138' cy='6' r='3.5' fill='black'/> <circle cx='150' cy='6' r='3.5' fill='black'/> <circle cx='156' cy='6' r='3.5' fill='black'/> <circle cx='6' cy='118' r='3.5' fill='black'/> <circle cx='18' cy='118' r='3.5' fill='black'/> <circle cx='30' cy='118' r='3.5' fill='black'/> <circle cx='42' cy='118' r='3.5' fill='black'/> <circle cx='54' cy='118' r='3.5' fill='black'/> <circle cx='66' cy='118' r='3.5' fill='black'/> <circle cx='78' cy='118' r='3.5' fill='black'/> <circle cx='90' cy='118' r='3.5' fill='black'/> <circle cx='102' cy='118' r='3.5' fill='black'/> <circle cx='114' cy='118' r='3.5' fill='black'/> <circle cx='126' cy='118' r='3.5' fill='black'/> <circle cx='138' cy='118' r='3.5' fill='black'/> <circle cx='150' cy='118' r='3.5' fill='black'/> <circle cx='156' cy='118' r='3.5' fill='black'/> <circle cx='6' cy='18' r='3.5' fill='black'/> <circle cx='6' cy='30' r='3.5' fill='black'/> <circle cx='6' cy='42' r='3.5' fill='black'/> <circle cx='6' cy='54' r='3.5' fill='black'/> <circle cx='6' cy='66' r='3.5' fill='black'/> <circle cx='6' cy='78' r='3.5' fill='black'/> <circle cx='6' cy='90' r='3.5' fill='black'/> <circle cx='6' cy='102' r='3.5' fill='black'/> <circle cx='6' cy='114' r='3.5' fill='black'/> <circle cx='156' cy='18' r='3.5' fill='black'/> <circle cx='156' cy='30' r='3.5' fill='black'/> <circle cx='156' cy='42' r='3.5' fill='black'/> <circle cx='156' cy='54' r='3.5' fill='black'/> <circle cx='156' cy='66' r='3.5' fill='black'/> <circle cx='156' cy='78' r='3.5' fill='black'/> <circle cx='156' cy='90' r='3.5' fill='black'/> <circle cx='156' cy='102' r='3.5' fill='black'/> <circle cx='156' cy='114' r='3.5' fill='black'/></svg>");
+      mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='162' height='124' viewBox='0 0 162 124'><rect width='162' height='124' fill='white'/> <circle cx='6' cy='6' r='3.5' fill='black'/> <circle cx='18' cy='6' r='3.5' fill='black'/> <circle cx='30' cy='6' r='3.5' fill='black'/> <circle cx='42' cy='6' r='3.5' fill='black'/> <circle cx='54' cy='6' r='3.5' fill='black'/> <circle cx='66' cy='6' r='3.5' fill='black'/> <circle cx='78' cy='6' r='3.5' fill='black'/> <circle cx='90' cy='6' r='3.5' fill='black'/> <circle cx='102' cy='6' r='3.5' fill='black'/> <circle cx='114' cy='6' r='3.5' fill='black'/> <circle cx='126' cy='6' r='3.5' fill='black'/> <circle cx='138' cy='6' r='3.5' fill='black'/> <circle cx='150' cy='6' r='3.5' fill='black'/> <circle cx='156' cy='6' r='3.5' fill='black'/> <circle cx='6' cy='118' r='3.5' fill='black'/> <circle cx='18' cy='118' r='3.5' fill='black'/> <circle cx='30' cy='118' r='3.5' fill='black'/> <circle cx='42' cy='118' r='3.5' fill='black'/> <circle cx='54' cy='118' r='3.5' fill='black'/> <circle cx='66' cy='118' r='3.5' fill='black'/> <circle cx='78' cy='118' r='3.5' fill='black'/> <circle cx='90' cy='118' r='3.5' fill='black'/> <circle cx='102' cy='118' r='3.5' fill='black'/> <circle cx='114' cy='118' r='3.5' fill='black'/> <circle cx='126' cy='118' r='3.5' fill='black'/> <circle cx='138' cy='118' r='3.5' fill='black'/> <circle cx='150' cy='118' r='3.5' fill='black'/> <circle cx='156' cy='118' r='3.5' fill='black'/> <circle cx='6' cy='18' r='3.5' fill='black'/> <circle cx='6' cy='30' r='3.5' fill='black'/> <circle cx='6' cy='42' r='3.5' fill='black'/> <circle cx='6' cy='54' r='3.5' fill='black'/> <circle cx='6' cy='66' r='3.5' fill='black'/> <circle cx='6' cy='78' r='3.5' fill='black'/> <circle cx='6' cy='90' r='3.5' fill='black'/> <circle cx='6' cy='102' r='3.5' fill='black'/> <circle cx='6' cy='114' r='3.5' fill='black'/> <circle cx='156' cy='18' r='3.5' fill='black'/> <circle cx='156' cy='30' r='3.5' fill='black'/> <circle cx='156' cy='42' r='3.5' fill='black'/> <circle cx='156' cy='54' r='3.5' fill='black'/> <circle cx='156' cy='66' r='3.5' fill='black'/> <circle cx='156' cy='78' r='3.5' fill='black'/> <circle cx='156' cy='90' r='3.5' fill='black'/> <circle cx='156' cy='102' r='3.5' fill='black'/> <circle cx='156' cy='114' r='3.5' fill='black'/></svg>");
+      -webkit-mask-size: 100% 100%;
+      mask-size: 100% 100%;
+      -webkit-mask-repeat: no-repeat;
+      mask-repeat: no-repeat;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    .cutout-stamp::after {
+      content: "";
+      position: absolute;
+      inset: 2px;
+      border: 1px solid rgba(15, 23, 42, 0.28);
+      border-radius: 2px;
+      pointer-events: none;
+    }
+
+    .cutout-stamp img {
+      display: block;
+      width: 150px;
+      height: 112px;
+      object-fit: cover;
+      border-radius: 1px;
+    }
+
+    .cutout-zigzag {
+      position: relative;
+      display: inline-block;
       box-shadow: 0 8px 18px rgba(15, 23, 42, 0.16);
     }
 
+    .cutout-zigzag img {
+      display: block;
+      width: 150px;
+      height: 112px;
+      object-fit: cover;
+      clip-path: polygon(0% 4%, 5% 0%, 10% 4%, 15% 0%, 20% 4%, 25% 0%, 30% 4%, 35% 0%, 40% 4%, 45% 0%, 50% 4%, 55% 0%, 60% 4%, 65% 0%, 70% 4%, 75% 0%, 80% 4%, 85% 0%, 90% 4%, 95% 0%, 100% 4%, 100% 96%, 95% 100%, 90% 96%, 85% 100%, 80% 96%, 75% 100%, 70% 96%, 65% 100%, 60% 96%, 55% 100%, 50% 96%, 45% 100%, 40% 96%, 35% 100%, 30% 96%, 25% 100%, 20% 96%, 15% 100%, 10% 96%, 5% 100%, 0% 96%);
+    }
+
     .cutout-torn {
-      background: #fff;
-      padding: 6px;
-      clip-path: polygon(0% 6%, 12% 1%, 26% 7%, 42% 2%, 58% 6%, 74% 1%, 88% 5%, 100% 2%, 98% 95%, 83% 99%, 66% 94%, 49% 100%, 31% 95%, 14% 99%, 2% 94%);
+      position: relative;
+      display: inline-block;
       box-shadow: 0 8px 18px rgba(15, 23, 42, 0.16);
+    }
+
+    .cutout-torn img {
+      display: block;
+      width: 150px;
+      height: 112px;
+      object-fit: cover;
+      clip-path: polygon(0% 6%, 12% 1%, 26% 7%, 42% 2%, 58% 6%, 74% 1%, 88% 5%, 100% 2%, 98% 95%, 83% 99%, 66% 94%, 49% 100%, 31% 95%, 14% 99%, 2% 94%);
     }
 
     .scrap-item img {
@@ -667,6 +712,32 @@
       line-height: 1.2;
       text-align: left;
       white-space: nowrap;
+    }
+
+    .caption-edit {
+      margin-top: 6px;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .caption-input {
+      width: 100%;
+      min-width: 0;
+      padding: 6px 9px;
+      border: 1px solid var(--border-soft);
+      border-radius: 7px;
+      background: #fff;
+      color: var(--ink-main);
+      font: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      outline: none;
+    }
+
+    .caption-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
     }
 
     .dock .pill-btn {

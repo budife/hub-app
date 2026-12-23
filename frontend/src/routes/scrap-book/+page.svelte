@@ -76,7 +76,7 @@
               label: "Halaman 1",
               items: [
                 { id: "i1", kind: "photo", cutout: "polaroid", src: makeSvgDataUrl("Sunset Bedugul", "BALI 2026", "#f97316", "#7c2d12"), caption: "Sunset di Bedugul", x: 34, y: 24, rot: -3, scale: 1 },
-                { id: "i2", kind: "photo", cutout: "stamp", src: makeSvgDataUrl("BALI 2026", "ULUWATU", "#0ea5e9", "#1e3a8a"), caption: "Stamp · Uluwatu", x: 215, y: 42, rot: 5, scale: 0.85 },
+                { id: "i2", kind: "photo", cutout: "stamp", src: makeSvgDataUrl("BALI 2026", "ULUWATU", "#0ea5e9", "#1e3a8a"), x: 215, y: 42, rot: 5, scale: 0.85 },
                 { id: "i3", kind: "sticker", emoji: "🌴", x: 256, y: 268, rot: -8, scale: 1.1 }
               ]
             },
@@ -84,8 +84,8 @@
               id: "p2",
               label: "Halaman 2",
               items: [
-                { id: "i4", kind: "photo", cutout: "zigzag", src: makeSvgDataUrl("Kopi Es Tak Kie", "BLOK M", "#b45309", "#451a03"), caption: "Kopi Es Tak Kie", x: 30, y: 30, rot: -2, scale: 1 },
-                { id: "i5", kind: "photo", cutout: "torn", src: makeSvgDataUrl("Blok M Vibes", "JAKARTA", "#334155", "#0f172a"), caption: "Blok M Vibes", x: 185, y: 226, rot: 3, scale: 0.96 },
+                { id: "i4", kind: "photo", cutout: "zigzag", src: makeSvgDataUrl("Kopi Es Tak Kie", "BLOK M", "#b45309", "#451a03"), x: 30, y: 30, rot: -2, scale: 1 },
+                { id: "i5", kind: "photo", cutout: "torn", src: makeSvgDataUrl("Blok M Vibes", "JAKARTA", "#334155", "#0f172a"), x: 185, y: 226, rot: 3, scale: 0.96 },
                 { id: "i6", kind: "sticker", emoji: "☕", x: 292, y: 46, rot: 10, scale: 1.05 }
               ]
             },
@@ -371,7 +371,9 @@
             if (item.kind === "sticker") {
               el.innerHTML = `<div class="scrap-sticker">${item.emoji}</div>`;
             } else {
-              el.innerHTML = `<img src="${item.src}" alt="${item.caption || "Foto"}" /><div class="scrap-caption">${item.caption || ""}</div>`;
+              const isPolaroid = item.cutout === "polaroid";
+              const captionHtml = isPolaroid ? `<div class="scrap-caption">${item.caption || ""}</div>` : "";
+              el.innerHTML = `<img src="${item.src}" alt="${item.caption || "Foto"}" />${captionHtml}`;
             }
 
             el.addEventListener("pointerdown", (e) => {
@@ -811,6 +813,7 @@
   <button type="button" data-action="scale-down">-</button>
   <button type="button" class="danger" data-action="delete">🗑</button>
 </div>
+${item.cutout === "polaroid" ? `<div class="divider"></div><div class="caption-edit"><input type="text" class="caption-input" placeholder="Caption Polaroid (opsional)" value="${item.caption || ""}" data-action="caption" aria-label="Caption Polaroid" /></div>` : ""}
 ` : ""}
             `;
 
@@ -866,6 +869,26 @@
             });
             positionEditDock();
             scheduleEditDockPosition();
+            const captionInput = dock.querySelector(".caption-input");
+            if (captionInput) {
+              const applyCaption = () => {
+                const p = getEditingPage();
+                const i = p?.items.find((x) => x.id === state.selectedItemId);
+                if (i) {
+                  i.caption = captionInput.value.trim();
+                  saveState();
+                  renderBook();
+                }
+              };
+              captionInput.addEventListener("input", applyCaption);
+              captionInput.addEventListener("blur", applyCaption);
+              captionInput.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  captionInput.blur();
+                }
+              });
+            }
             return;
           }
 
