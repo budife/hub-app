@@ -162,16 +162,6 @@
         }
 
         let state = loadState();
-        const leafEls = [];
-
-        const leafTimers = new WeakMap();
-        const leafZHandlers = new WeakMap();
-
-        let dragFlip = null;
-        let rafId = null;
-        let targetProgress = 0;
-        let renderProgress = 0;
-
         let dragItem = null;
 
         let apiLoaded = false;
@@ -251,90 +241,56 @@
           return leaves;
         }
 
+        function isNewPage(page) {
+          return state.newlyAddedPageIds.includes(page.id);
+        }
+
+        function buildSpreadSide(side, leaf, leafIdx, leaves) {
+          const wrap = document.createElement("div");
+          wrap.className = `spread-page ${side}`;
+          const faceData = side === "left" ? leaf.back : leaf.front;
+          const faceSide = side === "left" ? "back" : "front";
+          const face = buildFace(faceData, faceSide, leaf.isHardcover, leafIdx, leaves.length);
+          if (faceData.type === "paper" && isNewPage(faceData.page)) {
+            face.classList.add("tuck-glow");
+          }
+          wrap.appendChild(face);
+          if (faceData.type === "paper") {
+            wrap.appendChild(buildPageAction(faceData.page, faceSide));
+          }
+          const dir = side === "right" ? "next" : "prev";
+          wrap.addEventListener("pointerdown", (e) => {
+            if (state.editingPageId || dragFlip || peelAnim) return;
+            if (e.button !== undefined && e.button !== 0) return;
+            const target = e.target as Element | null;
+            if (target && target.closest && target.closest("button,.page-action,.add-page-slot,input,textarea,[contenteditable]")) return;
+            startFlipDrag(e, dir, leafIdx);
+          });
+          return wrap;
+        }
+
         function renderBook() {
           const leaves = getLeaves();
           const container = elementId("leavesContainer");
           container.innerHTML = "";
-          leafEls.length = 0;
-
-          const isEditLocked = Boolean(state.editingPageId);
           const bookEl = elementId("book");
-          bookEl.classList.toggle("edit-locked", isEditLocked);
+          bookEl.classList.toggle("edit-locked", Boolean(state.editingPageId));
           updateBookClasses();
 
-          leaves.forEach((leaf, idx) => {
-            const el = document.createElement("div");
-            el.className = "leaf";
-            el.dataset.index = idx;
-
-            if (leaf.front.type === "paper" && state.newlyAddedPageIds.includes(leaf.front.page.id)) {
-              el.classList.add("tuck-glow");
-            }
-
-            const isFlipped = idx < state.flippedCount;
-            const baseZ = isFlipped ? 10 + idx : 100 - idx;
-            el.style.zIndex = baseZ;
-            el.style.transform = isFlipped ? "rotateY(-180deg)" : "rotateY(0deg)";
-
-            const frontFace = buildFace(leaf.front, "front", leaf.isHardcover, idx, leaves.length);
-            const backFace = buildFace(leaf.back, "back", leaf.isHardcover, idx, leaves.length);
-
-            el.append(frontFace, backFace);
-
-            addFlipZones(el, idx, leaves);
-            if (leaf.front.type === "paper") el.append(buildPageAction(leaf.front.page, "front"));
-            if (leaf.back.type === "paper") el.append(buildPageAction(leaf.back.page, "back"));
-
-            container.appendChild(el);
-            leafEls.push(el);
-          });
+          const k = state.flippedCount;
+          if (k > 0) {
+            const leftIdx = k - 1;
+            container.appendChild(buildSpreadSide("left", leaves[leftIdx], leftIdx, leaves));
+          }
+          if (k < leaves.length) {
+            const rightIdx = k;
+            container.appendChild(buildSpreadSide("right", leaves[rightIdx], rightIdx, leaves));
+          }
 
           renderDock();
           updateScale();
-          syncLeafVisibility();
-        }
-
-        function addFlipZones(el, idx, leaves) {
-          const isFlipped = idx < state.flippedCount;
-          if (isFlipped) {
-            // Flipped leaf sits on the left page; the whole back side is the
-            // grab area so dragging right always pulls it back.
-            const fz = document.createElement("div");
-            fz.className = "flip-zone left flipped";
-            fz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx, "prev"));
-            el.append(fz);
-          } else {
-            const rz = document.createElement("div");
-            rz.className = "flip-zone right";
-            rz.addEventListener("pointerdown", (e) => startFlipDrag(e, idx, "next"));
-            el.append(rz);
-            const prevIdx = idx - 1;
-            if (prevIdx >= 0 && prevIdx < state.flippedCount && idx < leaves.length - 1) {
-              // Left zone on the current right page drags the previous leaf back.
-              const lz = document.createElement("div");
-              lz.className = "flip-zone left";
-              lz.addEventListener("pointerdown", (e) => startFlipDrag(e, prevIdx, "prev"));
-              el.append(lz);
-            }
-          }
-        }
-
-        function syncFlipZones() {
-          const leaves = getLeaves();
-          leafEls.forEach((el, idx) => {
-            el.querySelectorAll(".flip-zone").forEach((zone) => zone.remove());
-            addFlipZones(el, idx, leaves);
-          });
-        }
-
-        function syncLeafVisibility() {
-          leafEls.forEach((el, idx) => {
-            // Keep the active spread plus its two neighbours visible so the
-            // next/previous page is already painted when a drag starts.
-            const active = Math.abs(idx - state.flippedCount) <= 2 || el.classList.contains("flipping");
-            el.style.visibility = active ? "" : "hidden";
-            el.style.pointerEvents = active ? "" : "none";
-          });
+          syncCurlCanvasTransform();
+          prewarmPeelFaces();
         }
 
         function getPageDisplayNumber(page) {
@@ -417,226 +373,936 @@
           if (el.style.getPropertyValue(name)) el.style.removeProperty(name);
         }
 
-        // Paper curl: canvas 2D, clipped polygon + reflected flap + drop shadow.
-        // Geometry mirrors the page-turn demo: a grab point on the free edge
-        // defines a fold line, the peeled corner is clipped and reflected.
-        const CURL_W = 820;
-        const CURL_H = 540;
-        const CURL_SPINE = 410;
-        const curlDpr = () => Math.min(window.devicePixelRatio || 1, 2);
+        // ---------------------------------------------------------------------
+        // Canvas page-curl engine. Every page face (paper, items, Edit button,
+        // cover, endpaper) is pre-rendered to an offscreen high-DPR canvas.
+        // #curlCanvas then draws a geometric corner peel with Sutherland-Hodgman
+        // polygon clipping and an orthogonal reflection matrix (det = -1).
+        // ---------------------------------------------------------------------
+        const PAGE_W = 410;
+        const PAGE_H = 540;
+        const SPREAD_W = 820;
+        const SPREAD_H = 540;
+        const SPINE_X = 410;
+        const FACE_DPR = 2;
+        const FONT_STACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+        const EMOJI_FONT = '"Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+        const ZIGZAG_POLY = "0% 0%, 4% 3%, 8% 0%, 12% 3%, 16% 0%, 20% 3%, 24% 0%, 28% 3%, 32% 0%, 36% 3%, 40% 0%, 44% 3%, 48% 0%, 52% 3%, 56% 0%, 60% 3%, 64% 0%, 68% 3%, 72% 0%, 76% 3%, 80% 0%, 84% 3%, 88% 0%, 92% 3%, 96% 0%, 100% 3%, 97% 4%, 100% 8%, 97% 12%, 100% 16%, 97% 20%, 100% 24%, 97% 28%, 100% 32%, 97% 36%, 100% 40%, 97% 44%, 100% 48%, 97% 52%, 100% 56%, 97% 60%, 100% 64%, 97% 68%, 100% 72%, 97% 76%, 100% 80%, 97% 84%, 100% 88%, 97% 92%, 100% 96%, 97% 100%, 96% 97%, 92% 100%, 88% 97%, 84% 100%, 80% 97%, 76% 100%, 72% 97%, 68% 100%, 64% 97%, 60% 100%, 56% 97%, 52% 100%, 48% 97%, 44% 100%, 40% 97%, 36% 100%, 32% 97%, 28% 100%, 24% 97%, 20% 100%, 16% 97%, 12% 100%, 8% 97%, 4% 100%, 0% 97%, 3% 96%, 0% 92%, 3% 88%, 0% 84%, 3% 80%, 0% 76%, 3% 72%, 0% 68%, 3% 64%, 0% 60%, 3% 56%, 0% 52%, 3% 48%, 0% 44%, 3% 40%, 0% 36%, 3% 32%, 0% 28%, 3% 24%, 0% 20%, 3% 16%, 0% 12%, 3% 8%, 0% 4%, 3% 0%";
 
-        let curlCanvas = null as HTMLCanvasElement | null;
-        let curlCtx = null as CanvasRenderingContext2D | null;
-        let curlReleaseRaf = null;
+        let curlCanvas: HTMLCanvasElement | null = null;
+        let curlCtx: CanvasRenderingContext2D | null = null;
+        let curlDprVal = 1;
+        let layoutInv = 1;
+        let imageVersion = 0;
+        const imageCache = new Map<string, HTMLImageElement>();
+        const imageFailed = new Set<string>();
+        let pageFaceCache = new WeakMap<object, Map<string, { sig: string; canvas: HTMLCanvasElement }>>();
+        const specialFaceCache = new Map<string, HTMLCanvasElement>();
+        let prewarmTimer: ReturnType<typeof setTimeout> | null = null;
+
+        function roundedRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+          const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+          ctx.beginPath();
+          ctx.moveTo(x + rr, y);
+          ctx.lineTo(x + w - rr, y);
+          ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+          ctx.lineTo(x + w, y + h - rr);
+          ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+          ctx.lineTo(x + rr, y + h);
+          ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+          ctx.lineTo(x, y + rr);
+          ctx.quadraticCurveTo(x, y, x + rr, y);
+          ctx.closePath();
+        }
+
+        function ensureImage(src: string | undefined): HTMLImageElement | null {
+          if (!src || imageFailed.has(src)) return null;
+          let img = imageCache.get(src);
+          if (img) return img;
+          img = new Image();
+          img.decoding = "async";
+          img.onload = () => {
+            imageVersion++;
+            schedulePrewarmFaces();
+          };
+          img.onerror = () => {
+            imageFailed.add(src);
+            imageVersion++;
+          };
+          img.src = src;
+          imageCache.set(src, img);
+          return img;
+        }
+
+        function drawImageCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, dx: number, dy: number, dw: number, dh: number) {
+          const iw = img.naturalWidth, ih = img.naturalHeight;
+          if (!iw || !ih) return;
+          const ir = iw / ih, br = dw / dh;
+          let sx = 0, sy = 0, sw = iw, sh = ih;
+          if (ir > br) { sw = ih * br; sx = (iw - sw) / 2; }
+          else { sh = iw / br; sy = (ih - sh) / 2; }
+          ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+        }
+
+        let zigzagPointsCache: [number, number][] | null = null;
+        function zigzagPoints(): [number, number][] {
+          if (zigzagPointsCache) return zigzagPointsCache;
+          const out: [number, number][] = [];
+          const re = /([\d.]+)%\s+([\d.]+)%/g;
+          let m: RegExpExecArray | null;
+          while ((m = re.exec(ZIGZAG_POLY))) out.push([parseFloat(m[1]), parseFloat(m[2])]);
+          zigzagPointsCache = out;
+          return out;
+        }
+
+        function drawPaperBase(ctx: CanvasRenderingContext2D, side: string) {
+          ctx.fillStyle = "#faf6ee";
+          ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+          ctx.save();
+          ctx.fillStyle = "rgba(120,108,92,0.22)";
+          ctx.beginPath();
+          for (let y = 9; y < PAGE_H; y += 18) {
+            for (let x = 9; x < PAGE_W; x += 18) {
+              ctx.moveTo(x + 1, y);
+              ctx.arc(x, y, 1, 0, Math.PI * 2);
+            }
+          }
+          ctx.fill();
+          ctx.restore();
+          const g = side === "front"
+            ? ctx.createLinearGradient(0, 0, 18, 0)
+            : ctx.createLinearGradient(PAGE_W, 0, PAGE_W - 18, 0);
+          g.addColorStop(0, "rgba(39,32,23,0.20)");
+          g.addColorStop(1, "rgba(39,32,23,0)");
+          ctx.fillStyle = g;
+          ctx.fillRect(side === "front" ? 0 : PAGE_W - 18, 0, 18, PAGE_H);
+        }
+
+        function drawPageNumber(ctx: CanvasRenderingContext2D, num: string) {
+          const inv = layoutInv;
+          ctx.save();
+          ctx.font = `400 ${10 * inv}px ${FONT_STACK}`;
+          ctx.fillStyle = "rgba(51,65,85,0.45)";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(String(num || "1"), PAGE_W / 2, PAGE_H - 12 * inv);
+          ctx.restore();
+        }
+
+        function drawNewBadge(ctx: CanvasRenderingContext2D) {
+          ctx.save();
+          ctx.font = `700 10px ${FONT_STACK}`;
+          const label = "Baru";
+          const w = ctx.measureText(label).width + 16;
+          const h = 17;
+          const x = PAGE_W - 14 - w, y = 46;
+          roundedRectPath(ctx, x, y, w, h, h / 2);
+          ctx.fillStyle = "#2563eb";
+          ctx.fill();
+          ctx.fillStyle = "#fff";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
+          ctx.restore();
+        }
+
+        function drawEditButton(ctx: CanvasRenderingContext2D, isEditing: boolean) {
+          const inv = layoutInv;
+          const fontPx = 11 * inv;
+          ctx.save();
+          ctx.font = `700 ${fontPx}px ${FONT_STACK}`;
+          const label = isEditing ? "✓ Selesai" : "✎ Edit";
+          const tw = ctx.measureText(label).width;
+          const padX = 10 * inv, padY = 5 * inv;
+          const w = tw + padX * 2;
+          const h = fontPx * 1.2 + padY * 2;
+          const x = PAGE_W - 10 * inv - w, y = 8 * inv;
+          roundedRectPath(ctx, x, y, w, h, h / 2);
+          if (isEditing) {
+            ctx.fillStyle = "#059669";
+            ctx.fill();
+            ctx.fillStyle = "#fff";
+          } else {
+            ctx.fillStyle = "rgba(255,255,255,0.56)";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(15,23,42,0.12)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = "rgba(30,41,59,0.62)";
+            ctx.globalAlpha = 0.78;
+          }
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
+          ctx.restore();
+        }
+
+        function drawStickerItem(ctx: CanvasRenderingContext2D, item: any) {
+          const text = String(item.emoji || "");
+          ctx.save();
+          ctx.font = `38px ${EMOJI_FONT}`;
+          const mw = ctx.measureText(text).width || 38;
+          const boxW = Math.max(38, mw), boxH = 38;
+          ctx.translate(item.x + boxW / 2, item.y + boxH / 2);
+          ctx.rotate(((item.rot || 0) * Math.PI) / 180);
+          const sc = item.scale || 1;
+          ctx.scale(sc, sc);
+          ctx.font = `38px ${EMOJI_FONT}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.shadowColor = "rgba(15,23,42,0.16)";
+          ctx.shadowBlur = 10 * FACE_DPR;
+          ctx.shadowOffsetY = 5 * FACE_DPR;
+          ctx.fillStyle = "#000";
+          ctx.fillText(text, 0, 2);
+          ctx.restore();
+        }
+
+        function drawPhotoItem(ctx: CanvasRenderingContext2D, item: any, boxW: number, boxH: number, img: HTMLImageElement | null) {
+          const fx = ensureFx(item);
+          const strength = Math.max(0, Math.min(100, Number(fx.shadowStrength ?? SHADOW_DEFAULT))) / 100;
+          const shadowOpacity = strength * 0.4;
+          const shadowBlur = (8 + strength * 12) * FACE_DPR;
+          const perf = Number(fx.perfSize ?? PERF_DEFAULT);
+          const pad = 20;
+          const tw = boxW + pad * 2, th = boxH + pad * 2;
+          const tmp = document.createElement("canvas");
+          tmp.width = Math.ceil(tw * FACE_DPR);
+          tmp.height = Math.ceil(th * FACE_DPR);
+          const tx = tmp.getContext("2d");
+          if (!tx) return;
+          tx.setTransform(FACE_DPR, 0, 0, FACE_DPR, 0, 0);
+          tx.translate(pad, pad);
+
+          const imageReady = Boolean(img && img.complete && img.naturalWidth > 0);
+          const drawImgClipped = (dx: number, dy: number, dw: number, dh: number, radius: number) => {
+            tx.save();
+            if (radius > 0) { roundedRectPath(tx, dx, dy, dw, dh, radius); tx.clip(); }
+            else { tx.beginPath(); tx.rect(dx, dy, dw, dh); tx.clip(); }
+            if (imageReady) drawImageCover(tx, img as HTMLImageElement, dx, dy, dw, dh);
+            else { tx.fillStyle = "#cbd5e1"; tx.fillRect(dx, dy, dw, dh); }
+            tx.restore();
+          };
+
+          if (item.cutout === "polaroid") {
+            tx.save();
+            roundedRectPath(tx, 0, 0, 166, 168, 3);
+            tx.fillStyle = "#fff";
+            tx.fill();
+            tx.restore();
+            drawImgClipped(8, 8, 150, 112, 2);
+            tx.save();
+            tx.fillStyle = "#334155";
+            tx.font = `600 11px ${FONT_STACK}`;
+            tx.textAlign = "center";
+            tx.textBaseline = "middle";
+            tx.fillText(String(item.caption || ""), 83, 131.5, 138);
+            tx.restore();
+          } else if (item.cutout === "stamp") {
+            tx.fillStyle = "#fff";
+            tx.fillRect(-6, -6, 162, 124);
+            const w = 162, h = 124, r = Math.max(1, perf / 2);
+            const nx = Math.max(2, Math.round(w / 12) + 1);
+            const ny = Math.max(2, Math.round(h / 12) + 1);
+            tx.save();
+            tx.globalCompositeOperation = "destination-out";
+            tx.fillStyle = "#000";
+            for (let i = 0; i < nx; i++) {
+              const x = (i / (nx - 1)) * w - 6;
+              for (const y of [-6, h - 6]) {
+                tx.beginPath();
+                tx.arc(x, y, r, 0, Math.PI * 2);
+                tx.fill();
+              }
+            }
+            for (let j = 0; j < ny; j++) {
+              const y = (j / (ny - 1)) * h - 6;
+              for (const x of [-6, w - 6]) {
+                tx.beginPath();
+                tx.arc(x, y, r, 0, Math.PI * 2);
+                tx.fill();
+              }
+            }
+            tx.restore();
+            drawImgClipped(0, 0, 150, 112, 1);
+            tx.save();
+            tx.strokeStyle = "rgba(15,23,42,0.28)";
+            tx.lineWidth = 1;
+            tx.strokeRect(2, 2, 146, 108);
+            tx.restore();
+          } else if (item.cutout === "zigzag" || item.cutout === "torn") {
+            const pts = item.cutout === "zigzag" ? zigzagPoints() : tornPolygonPoints(Number(fx.tearDepth ?? 55));
+            tx.save();
+            tx.beginPath();
+            pts.forEach(([px, py], idx) => {
+              const x = (px / 100) * 150;
+              const y = (py / 100) * 112;
+              if (idx === 0) tx.moveTo(x, y); else tx.lineTo(x, y);
+            });
+            tx.closePath();
+            tx.clip();
+            if (imageReady) drawImageCover(tx, img as HTMLImageElement, 0, 0, 150, 112);
+            else { tx.fillStyle = "#cbd5e1"; tx.fillRect(0, 0, 150, 112); }
+            tx.restore();
+          } else {
+            drawImgClipped(0, 0, 150, 112, 2);
+          }
+
+          ctx.save();
+          ctx.translate(item.x + boxW / 2, item.y + boxH / 2);
+          ctx.rotate(((item.rot || 0) * Math.PI) / 180);
+          const sc = item.scale || 1;
+          ctx.scale(sc, sc);
+          ctx.translate(-(boxW / 2 + pad), -(boxH / 2 + pad));
+          if (shadowOpacity > 0.001) {
+            ctx.shadowColor = `rgba(15,23,42,${shadowOpacity.toFixed(3)})`;
+            ctx.shadowBlur = shadowBlur;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 0;
+          }
+          ctx.drawImage(tmp, 0, 0, tw, th);
+          ctx.restore();
+        }
+
+        function drawTrackedText(ctx: CanvasRenderingContext2D, text: string, cx: number, y: number, spacing: number) {
+          const chars = Array.from(text);
+          const widths = chars.map((ch) => ctx.measureText(ch).width);
+          const total = widths.reduce((a, b) => a + b, 0) + spacing * Math.max(0, chars.length - 1);
+          let x = cx - total / 2;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          chars.forEach((ch, idx) => {
+            ctx.fillText(ch, x, y);
+            x += widths[idx] + spacing;
+          });
+        }
+
+        function drawAddPageButton(ctx: CanvasRenderingContext2D, light: boolean) {
+          const inv = layoutInv;
+          ctx.save();
+          ctx.font = `600 ${10 * inv}px ${FONT_STACK}`;
+          const label = "+  Tambah Halaman";
+          const tw = ctx.measureText(label).width;
+          const padX = 10 * inv, padY = 5 * inv;
+          const w = tw + padX * 2;
+          const h = 12 * inv + padY * 2;
+          const x = PAGE_W - 14 * inv - w, y = PAGE_H - 14 * inv - h;
+          roundedRectPath(ctx, x, y, w, h, h / 2);
+          ctx.fillStyle = light ? "rgba(30,41,59,0.06)" : "rgba(226,194,128,0.10)";
+          ctx.fill();
+          ctx.strokeStyle = light ? "rgba(30,41,59,0.18)" : "rgba(226,194,128,0.5)";
+          ctx.lineWidth = 1 * inv;
+          ctx.stroke();
+          ctx.fillStyle = light ? "#334155" : "#e2c280";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
+          ctx.restore();
+        }
+
+        function drawHardcoverFace(ctx: CanvasRenderingContext2D, variant: "cover" | "coverBack") {
+          const g = ctx.createLinearGradient(0, 0, PAGE_W * 0.55, PAGE_H);
+          g.addColorStop(0, "#243861");
+          g.addColorStop(0.48, "#1b2a4a");
+          g.addColorStop(1, "#101b33");
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+          ctx.save();
+          ctx.strokeStyle = "rgba(255,255,255,0.025)";
+          ctx.lineWidth = 2;
+          for (let k = -PAGE_H; k < PAGE_W + PAGE_H; k += 5) {
+            ctx.beginPath();
+            ctx.moveTo(k, 0);
+            ctx.lineTo(k + PAGE_H, PAGE_H);
+            ctx.stroke();
+          }
+          ctx.restore();
+          ctx.save();
+          ctx.strokeStyle = "rgba(226,194,128,0.55)";
+          ctx.lineWidth = 1;
+          roundedRectPath(ctx, 36, 36, PAGE_W - 72, PAGE_H - 72, 10);
+          ctx.stroke();
+          ctx.restore();
+
+          const cx = PAGE_W / 2;
+          ctx.save();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          if (variant === "cover") {
+            ctx.font = `600 11px ${FONT_STACK}`;
+            ctx.fillStyle = "#e2c280";
+            drawTrackedText(ctx, "HUB EDITION · LINEN", cx, 214, 2.64);
+            ctx.font = `700 32px ${FONT_STACK}`;
+            ctx.fillStyle = "#f8fafc";
+            ctx.fillText("Scrap Book", cx, 253);
+            ctx.fillText("Digital", cx, 289);
+            ctx.font = `400 13px ${FONT_STACK}`;
+            ctx.fillStyle = "rgba(248,250,252,0.72)";
+            ctx.fillText("Geser sudut halaman untuk membuka", cx, 325);
+          } else {
+            ctx.font = `600 11px ${FONT_STACK}`;
+            ctx.fillStyle = "#e2c280";
+            drawTrackedText(ctx, "ARSIP SELESAI", cx, 226, 2.64);
+            ctx.font = `700 32px ${FONT_STACK}`;
+            ctx.fillStyle = "#f8fafc";
+            ctx.fillText("Hub App", cx, 267);
+            ctx.font = `400 13px ${FONT_STACK}`;
+            ctx.fillStyle = "rgba(248,250,252,0.72)";
+            ctx.fillText("Sampul Belakang", cx, 302);
+          }
+          ctx.restore();
+          if (variant === "coverBack") drawAddPageButton(ctx, false);
+        }
+
+        function drawEndpaperFace(ctx: CanvasRenderingContext2D, withAdd: boolean) {
+          const g = ctx.createLinearGradient(0, 0, PAGE_W * 0.7, PAGE_H);
+          g.addColorStop(0, "#d7dde8");
+          g.addColorStop(1, "#c7d0df");
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+          ctx.save();
+          ctx.fillStyle = "#334155";
+          ctx.font = `500 12px ${FONT_STACK}`;
+          drawTrackedText(ctx, "ENDPAPER · LINEN GUARD", PAGE_W / 2, PAGE_H / 2, 1.68);
+          ctx.restore();
+          if (withAdd) drawAddPageButton(ctx, true);
+        }
+
+        function makeFaceCanvas(drawFn: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+          const c = document.createElement("canvas");
+          c.width = PAGE_W * FACE_DPR;
+          c.height = PAGE_H * FACE_DPR;
+          const ctx = c.getContext("2d");
+          if (ctx) {
+            ctx.setTransform(FACE_DPR, 0, 0, FACE_DPR, 0, 0);
+            drawFn(ctx);
+          }
+          return c;
+        }
+
+        function drawPaperFace(ctx: CanvasRenderingContext2D, page: any, side: string, isEditing: boolean, num: string, newly: boolean) {
+          drawPaperBase(ctx, side);
+          if (isEditing) {
+            ctx.save();
+            ctx.strokeStyle = "#2563eb";
+            ctx.lineWidth = 3;
+            ctx.strokeRect(1.5, 1.5, PAGE_W - 3, PAGE_H - 3);
+            ctx.restore();
+          }
+          for (const item of page.items || []) {
+            if (item.kind === "sticker") {
+              drawStickerItem(ctx, item);
+            } else {
+              const isPolaroid = item.cutout === "polaroid";
+              const boxW = isPolaroid ? 166 : 150;
+              const boxH = isPolaroid ? 168 : 112;
+              drawPhotoItem(ctx, item, boxW, boxH, ensureImage(item.src));
+            }
+          }
+          if (newly) drawNewBadge(ctx);
+          drawPageNumber(ctx, num);
+          drawEditButton(ctx, isEditing);
+        }
+
+        function getPaperFaceCanvas(page: any, isHardcover: boolean, side: string): HTMLCanvasElement {
+          const isEditing = state.editingPageId === page.id;
+          const newly = isNewPage(page);
+          const num = getPageDisplayNumber(page);
+          const sig = JSON.stringify([
+            side, isHardcover ? 1 : 0, isEditing ? 1 : 0, newly ? 1 : 0, layoutInv, imageVersion, num,
+            (page.items || []).map((item: any) => [
+              item.id, item.kind, item.cutout || "", item.x, item.y, item.rot || 0, item.scale || 1,
+              item.caption || "", item.emoji || "", item.perfSize, item.shadowStrength,
+              item.fx && item.fx.tearDepth,
+              item.src ? `${item.src.length}:${item.src.slice(0, 28)}:${item.src.slice(-28)}` : ""
+            ])
+          ]);
+          let bySide = pageFaceCache.get(page);
+          if (!bySide) { bySide = new Map(); pageFaceCache.set(page, bySide); }
+          const cached = bySide.get(side);
+          if (cached && cached.sig === sig) return cached.canvas;
+          const canvas = makeFaceCanvas((ctx) => drawPaperFace(ctx, page, side, isEditing, num, newly));
+          bySide.set(side, { sig, canvas });
+          return canvas;
+        }
+
+        function getFaceCanvas(faceData: any, isHardcover: boolean, leafIdx: number, totalLeaves: number, side: string): HTMLCanvasElement | null {
+          if (!faceData) return null;
+          if (faceData.type === "paper") return getPaperFaceCanvas(faceData.page, isHardcover, side);
+          const withAdd = leafIdx === totalLeaves - 1;
+          const key = `${faceData.type}|${isHardcover ? 1 : 0}|${withAdd ? 1 : 0}|${layoutInv}`;
+          let c = specialFaceCache.get(key);
+          if (c) return c;
+          c = makeFaceCanvas((ctx) => {
+            if (faceData.type === "cover") drawHardcoverFace(ctx, "cover");
+            else if (faceData.type === "coverBack") drawHardcoverFace(ctx, "coverBack");
+            else drawEndpaperFace(ctx, withAdd);
+          });
+          specialFaceCache.set(key, c);
+          return c;
+        }
+
+        function prewarmPeelFaces() {
+          if (prewarmTimer) clearTimeout(prewarmTimer);
+          prewarmTimer = setTimeout(() => {
+            prewarmTimer = null;
+            if (disposed || !document.getElementById("book")) return;
+            const leaves = getLeaves();
+            const k = state.flippedCount;
+            const total = leaves.length;
+            for (const idx of [k - 1, k, k + 1]) {
+              if (idx < 0 || idx >= total) continue;
+              const leaf = leaves[idx];
+              getFaceCanvas(leaf.front, leaf.isHardcover, idx, total, "front");
+              getFaceCanvas(leaf.back, leaf.isHardcover, idx, total, "back");
+            }
+          }, 0);
+        }
+
+        function schedulePrewarmFaces() {
+          if (prewarmTimer) clearTimeout(prewarmTimer);
+          prewarmTimer = setTimeout(() => {
+            prewarmTimer = null;
+            if (disposed || !document.getElementById("book")) return;
+            const leaves = getLeaves();
+            const k = state.flippedCount;
+            const total = leaves.length;
+            for (const idx of [k - 1, k, k + 1]) {
+              if (idx < 0 || idx >= total) continue;
+              const leaf = leaves[idx];
+              getFaceCanvas(leaf.front, leaf.isHardcover, idx, total, "front");
+              getFaceCanvas(leaf.back, leaf.isHardcover, idx, total, "back");
+            }
+          }, 0);
+        }
+
+        function curlDpr(): number {
+          return Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+        }
 
         function initCurlCanvas() {
           curlCanvas = document.getElementById("curlCanvas") as HTMLCanvasElement | null;
           if (!curlCanvas) return;
-          const dpr = curlDpr();
-          curlCanvas.width = Math.round(CURL_W * dpr);
-          curlCanvas.height = Math.round(CURL_H * dpr);
+          curlDprVal = curlDpr();
+          curlCanvas.width = Math.round(SPREAD_W * curlDprVal);
+          curlCanvas.height = Math.round(SPREAD_H * curlDprVal);
           curlCtx = curlCanvas.getContext("2d");
-          if (curlCtx) curlCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          if (curlCtx) curlCtx.setTransform(curlDprVal, 0, 0, curlDprVal, 0, 0);
+          syncCurlCanvasTransform();
+        }
+
+        function syncCurlCanvasTransform() {
+          // Canvas mengikuti transform .book lewat aturan CSS bersaudara
+          // (#book.is-closed + #curlCanvas), termasuk transisi buka/tutup.
+          if (!curlCanvas) return;
+          curlCanvas.style.transform = "";
+          curlCanvas.style.transformOrigin = "";
         }
 
         function clearCurl() {
+          if (peelDrawRaf) {
+            cancelAnimationFrame(peelDrawRaf);
+            peelDrawRaf = 0;
+          }
           if (!curlCtx || !curlCanvas) return;
+          curlCtx.save();
           curlCtx.setTransform(1, 0, 0, 1, 0, 0);
           curlCtx.clearRect(0, 0, curlCanvas.width, curlCanvas.height);
-          curlCtx.setTransform(curlDpr(), 0, 0, curlDpr(), 0, 0);
+          curlCtx.restore();
+          curlCtx.setTransform(curlDprVal, 0, 0, curlDprVal, 0, 0);
         }
 
-        function cancelCurlRelease() {
-          if (curlReleaseRaf) cancelAnimationFrame(curlReleaseRaf);
-          curlReleaseRaf = null;
+        function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+          const sample = (t: number, a: number, b: number) => {
+            const inv = 1 - t;
+            return 3 * inv * inv * t * a + 3 * inv * t * t * b + t * t * t;
+          };
+          return (x: number) => {
+            let lo = 0, hi = 1, t = x;
+            for (let i = 0; i < 18; i++) {
+              t = (lo + hi) / 2;
+              const cx = sample(t, x1, x2);
+              if (cx < x) lo = t; else hi = t;
+            }
+            return sample(t, y1, y2);
+          };
+        }
+        const EASE_FLIP = cubicBezier(0.22, 0.85, 0.32, 1);
+        const EASE_SPRING = cubicBezier(0.34, 1.38, 0.42, 1);
+
+        function tracePoly(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[]) {
+          if (!pts.length) return;
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+          ctx.closePath();
         }
 
-        function tracePoly(c: CanvasRenderingContext2D, poly: { x: number; y: number }[]) {
-          if (!poly.length) return;
-          c.beginPath();
-          c.moveTo(poly[0].x, poly[0].y);
-          for (let i = 1; i < poly.length; i++) c.lineTo(poly[i].x, poly[i].y);
-          c.closePath();
-        }
-
-        function clipPolygon(poly: { x: number; y: number }[], mid: { x: number; y: number }, n: { x: number; y: number }, keepPositive: boolean) {
+        // Sutherland-Hodgman clip against the fold half-plane:
+        // signed distance = (P - mid) . n. keepPositive=true keeps the peeled
+        // (grabbed-corner) side, false keeps the flat side.
+        function sutherlandHodgmanClip(
+          poly: { x: number; y: number }[],
+          mid: { x: number; y: number },
+          n: { x: number; y: number },
+          keepPositive: boolean
+        ): { x: number; y: number }[] {
           const out: { x: number; y: number }[] = [];
-          const sgn = keepPositive ? 1 : -1;
+          if (!poly.length) return out;
+          const side = (p: { x: number; y: number }) => (p.x - mid.x) * n.x + (p.y - mid.y) * n.y;
+          const eps = 1e-7;
           for (let i = 0; i < poly.length; i++) {
             const A = poly[i];
             const B = poly[(i + 1) % poly.length];
-            const dA = ((A.x - mid.x) * n.x + (A.y - mid.y) * n.y) * sgn;
-            const dB = ((B.x - mid.x) * n.x + (B.y - mid.y) * n.y) * sgn;
-            if (dA >= 0) out.push(A);
-            if ((dA >= 0 && dB < 0) || (dA < 0 && dB >= 0)) {
-              const t = dA / (dA - dB);
+            const da = side(A), db = side(B);
+            const inA = keepPositive ? da >= -eps : da <= eps;
+            const inB = keepPositive ? db >= -eps : db <= eps;
+            if (inA) out.push(A);
+            if (inA !== inB) {
+              const t = da / (da - db);
               out.push({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t });
             }
           }
           return out;
         }
 
-        function reflectPoint(P: { x: number; y: number }, mid: { x: number; y: number }, n: { x: number; y: number }) {
-          const d = (P.x - mid.x) * n.x + (P.y - mid.y) * n.y;
-          return { x: P.x - 2 * d * n.x, y: P.y - 2 * d * n.y };
+        function linePolyIntersection(
+          mid: { x: number; y: number },
+          n: { x: number; y: number },
+          poly: { x: number; y: number }[]
+        ): { x: number; y: number }[] {
+          const d = { x: -n.y, y: n.x };
+          const cross = (a: { x: number; y: number }, b: { x: number; y: number }) => a.x * b.y - a.y * b.x;
+          const hits: { x: number; y: number; t: number }[] = [];
+          for (let i = 0; i < poly.length; i++) {
+            const A = poly[i];
+            const B = poly[(i + 1) % poly.length];
+            const e = { x: B.x - A.x, y: B.y - A.y };
+            const den = cross(d, e);
+            if (Math.abs(den) < 1e-9) continue;
+            const rel = { x: A.x - mid.x, y: A.y - mid.y };
+            const t = cross(rel, e) / den;
+            const s = cross(rel, d) / cross(e, d);
+            if (s < -1e-6 || s > 1 + 1e-6) continue;
+            hits.push({ x: mid.x + t * d.x, y: mid.y + t * d.y, t });
+          }
+          const uniq = hits.filter((p, i) => !hits.some((q, j) => j < i && Math.hypot(p.x - q.x, p.y - q.y) < 1e-4));
+          if (uniq.length < 2) return uniq.map(({ x, y }) => ({ x, y }));
+          let a = uniq[0], b = uniq[0];
+          for (const p of uniq) {
+            if (p.t < a.t) a = p;
+            if (p.t > b.t) b = p;
+          }
+          return [a, b].map(({ x, y }) => ({ x, y }));
         }
 
-        function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
-          const cx = 3 * x1;
-          const bx = 3 * (x2 - x1) - cx;
-          const ax = 1 - cx - bx;
-          const cy = 3 * y1;
-          const by = 3 * (y2 - y1) - cy;
-          const ay = 1 - cy - by;
-          const sx = (t: number) => ((ax * t + bx) * t + cx) * t;
-          const sy = (t: number) => ((ay * t + by) * t + cy) * t;
-          const sdx = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
-          return (x: number) => {
-            let t = Math.max(0, Math.min(1, x));
-            for (let i = 0; i < 8; i++) {
-              const dx = sx(t) - x;
-              const d = sdx(t);
-              if (Math.abs(dx) < 1e-5 || Math.abs(d) < 1e-7) break;
-              t -= dx / d;
-              if (t < 0) t = 0;
-              if (t > 1) t = 1;
+        // Build the peeled polygon with a slightly bulged free edge, so the
+        // flap reads as a curved sheet instead of a flat triangle.
+        function curveFreeEdge(
+          poly: { x: number; y: number }[],
+          mid: { x: number; y: number },
+          n: { x: number; y: number },
+          amount: number
+        ) {
+          const onFold = (p: { x: number; y: number }) =>
+            Math.abs((p.x - mid.x) * n.x + (p.y - mid.y) * n.y) < 2.5;
+          const out: { x: number; y: number }[] = [];
+          const count = poly.length;
+          for (let i = 0; i < count; i++) {
+            const p = poly[i];
+            const q = poly[(i + 1) % count];
+            if (onFold(p) && onFold(q)) {
+              if (!out.length || Math.hypot(out[out.length - 1].x - p.x, out[out.length - 1].y - p.y) > 0.1) {
+                out.push({ ...p });
+              }
+              continue;
             }
-            return sy(t);
+            if (!out.length || Math.hypot(out[out.length - 1].x - p.x, out[out.length - 1].y - p.y) > 0.1) {
+              out.push({ ...p });
+            }
+            const steps = 5;
+            for (let s = 1; s < steps; s++) {
+              const t = s / steps;
+              const bulge = amount * 90 * Math.sin(Math.PI * t);
+              out.push({ x: p.x + (q.x - p.x) * t + n.x * bulge, y: p.y + (q.y - p.y) * t + n.y * bulge });
+            }
+            if (!onFold(q) && (!out.length || Math.hypot(out[out.length - 1].x - q.x, out[out.length - 1].y - q.y) > 0.1)) {
+              out.push({ ...q });
+            }
+          }
+          return out;
+        }
+
+        function reflectPoint(p: { x: number; y: number }, mid: { x: number; y: number }, n: { x: number; y: number }) {
+          const d = (p.x - mid.x) * n.x + (p.y - mid.y) * n.y;
+          return { x: p.x - 2 * d * n.x, y: p.y - 2 * d * n.y };
+        }
+
+        // Perpendicular bisector between the grabbed corner C and pointer Q.
+        // n is a unit normal pointing from the fold line toward C.
+        function perpendicularBisector(C: { x: number; y: number }, Q: { x: number; y: number }) {
+          const dx = C.x - Q.x, dy = C.y - Q.y;
+          const dist = Math.hypot(dx, dy);
+          const mid = { x: (C.x + Q.x) / 2, y: (C.y + Q.y) / 2 };
+          if (dist < 1e-4) return { mid, n: { x: 0, y: 0 }, dist: 0 };
+          return { mid, n: { x: dx / dist, y: dy / dist }, dist };
+        }
+
+        // Both spine anchor endpoints (SPINE_X, 0) and (SPINE_X, H) must stay
+        // outside the peeled half-plane, otherwise the fold would cross the
+        // spine. If the pointer violates that, scale Q back toward C until the
+        // fold passes exactly through the spine anchor.
+        function clampToSpineAnchors(C: { x: number; y: number }, Q: { x: number; y: number }) {
+          const q = {
+            x: Math.max(0, Math.min(SPREAD_W, Q.x)),
+            y: Math.max(0, Math.min(SPREAD_H, Q.y))
+          };
+          const violates = (P: { x: number; y: number }) => {
+            const { mid, n, dist } = perpendicularBisector(C, P);
+            if (dist < 1e-4) return true;
+            const dTop = (SPINE_X - mid.x) * n.x + (0 - mid.y) * n.y;
+            const dBottom = (SPINE_X - mid.x) * n.x + (SPREAD_H - mid.y) * n.y;
+            return dTop > 1e-3 || dBottom > 1e-3;
+          };
+          if (!violates(q)) return q;
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 26; i++) {
+            const t = (lo + hi) / 2;
+            const P = { x: C.x + (q.x - C.x) * t, y: C.y + (q.y - C.y) * t };
+            if (violates(P)) hi = t; else lo = t;
+          }
+          return { x: C.x + (q.x - C.x) * lo, y: C.y + (q.y - C.y) * lo };
+        }
+
+        // Pure orthogonal reflection across the fold line: M = I - 2 n n^T.
+        // det(M) = -1, zero zoom/skew (used to render the folded underside).
+        function reflectionMatrix(mid: { x: number; y: number }, n: { x: number; y: number }) {
+          const a = 1 - 2 * n.x * n.x;
+          const c = -2 * n.x * n.y;
+          const b = c;
+          const d = 1 - 2 * n.y * n.y;
+          return {
+            a, b, c, d,
+            e: mid.x - a * mid.x - c * mid.y,
+            f: mid.y - b * mid.x - d * mid.y
           };
         }
 
-        const EASE_FLIP = cubicBezier(0.22, 0.85, 0.32, 1);
-        const EASE_SPRING = cubicBezier(0.34, 1.38, 0.42, 1);
-
-        function drawCurl(progress: number, cornerTop: boolean, isHardcover: boolean) {
-          if (!curlCtx) return;
+        function drawPeelFrame(spec: any, corner: { x: number; y: number }, rawQ: { x: number; y: number }) {
+          if (!curlCtx || !curlCanvas || !spec) return;
+          const ctx = curlCtx;
           clearCurl();
-          if (isHardcover) return;
-          const p = Math.max(0, Math.min(1, progress));
-          if (p <= 0 || p >= 1) return;
+          const Q = clampToSpineAnchors(corner, rawQ);
+          const { mid, n, dist } = perpendicularBisector(corner, Q);
+          const rect = spec.activeRect;
 
-          const theta = Math.PI * p;
-          const bend = Math.sin(theta);
-          const freeX = CURL_SPINE + CURL_SPINE * Math.cos(theta);
-          const avail = Math.abs(freeX - CURL_SPINE);
-          const d = Math.min(bend * 150, avail * 0.58);
-          if (d < 3) return;
+          // Underlying spread faces (revealed beneath the peeled corner).
+          const fillBackdrop = (x: number) => {
+            ctx.fillStyle = "#e9e5de";
+            ctx.fillRect(x, 0, PAGE_W, PAGE_H);
+          };
+          if (spec.underLeft) ctx.drawImage(spec.underLeft, 0, 0, PAGE_W, PAGE_H);
+          else fillBackdrop(0);
+          if (spec.underRight) ctx.drawImage(spec.underRight, PAGE_W, 0, PAGE_W, PAGE_H);
+          else fillBackdrop(PAGE_W);
 
-          const dirX = freeX > CURL_SPINE ? -1 : 1;
-          const dirY = cornerTop ? 1 : -1;
-          const orig = { x: freeX, y: cornerTop ? 0 : CURL_H };
-          const inner = { x: freeX + dirX * d, y: orig.y + dirY * d };
-          const mid = { x: (orig.x + inner.x) / 2, y: (orig.y + inner.y) / 2 };
-          const nRaw = { x: orig.x - inner.x, y: orig.y - inner.y };
-          const nLen = Math.hypot(nRaw.x, nRaw.y) || 1;
-          const n = { x: nRaw.x / nLen, y: nRaw.y / nLen };
+          if (dist < 0.75) {
+            ctx.drawImage(spec.activeCanvas, rect.x, 0, PAGE_W, PAGE_H);
+            return;
+          }
 
           const pagePoly = [
-            { x: CURL_SPINE, y: 0 },
-            { x: freeX, y: 0 },
-            { x: freeX, y: CURL_H },
-            { x: CURL_SPINE, y: CURL_H }
+            { x: rect.x, y: 0 },
+            { x: rect.x + PAGE_W, y: 0 },
+            { x: rect.x + PAGE_W, y: PAGE_H },
+            { x: rect.x, y: PAGE_H }
           ];
-          const peeled = clipPolygon(pagePoly, mid, n, true);
-          const folded = peeled.map((pt) => reflectPoint(pt, mid, n));
-          if (folded.length < 3) return;
+          const peeled = sutherlandHodgmanClip(pagePoly, mid, n, true);
+          const flat = sutherlandHodgmanClip(pagePoly, mid, n, false);
+          const curlAmount = Math.max(0, Math.min(1, dist / 90));
+          const foldPts = linePolyIntersection(mid, n, pagePoly);
+          const curvedPeeled = curlAmount > 0.01
+            ? curveFreeEdge(peeled, mid, n, curlAmount)
+            : peeled;
+          const folded = curvedPeeled.map((pt) => reflectPoint(pt, mid, n));
 
-          const dist = Math.hypot(orig.x - inner.x, orig.y - inner.y);
-          const curlAmount = Math.min(1, Math.max(0, d / 70));
 
-          // Shadow in the peeled region, like the demo's under-page gradient.
-          if (peeled.length >= 3) {
-            curlCtx.save();
-            tracePoly(curlCtx, peeled);
-            curlCtx.clip();
-            const shadowGrad = curlCtx.createLinearGradient(
-              mid.x,
-              mid.y,
-              mid.x + n.x * Math.min(72, dist * 0.45),
-              mid.y + n.y * Math.min(72, dist * 0.45)
-            );
-            shadowGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.28 * curlAmount).toFixed(3)})`);
-            shadowGrad.addColorStop(0.4, `rgba(15, 23, 42, ${(0.09 * curlAmount).toFixed(3)})`);
-            shadowGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
-            curlCtx.fillStyle = shadowGrad;
-            curlCtx.fillRect(0, 0, CURL_W, CURL_H);
-            curlCtx.restore();
+          // Unpeeled (flat) remainder of the current page.
+          if (flat.length >= 3) {
+            ctx.save();
+            tracePoly(ctx, flat);
+            ctx.clip();
+            ctx.drawImage(spec.activeCanvas, rect.x, 0, PAGE_W, PAGE_H);
+            ctx.restore();
           }
 
-          // The folded-over corner: drop shadow, paper tone, reflected page
-          // texture, and a bright crease along the fold line.
-          curlCtx.save();
-          curlCtx.shadowColor = `rgba(15, 23, 42, ${(0.26 * curlAmount).toFixed(3)})`;
-          curlCtx.shadowBlur = Math.min(34, 10 + dist * 0.08) * curlAmount;
-          curlCtx.shadowOffsetX = -n.x * 6 * curlAmount;
-          curlCtx.shadowOffsetY = 6 * curlAmount;
-          tracePoly(curlCtx, folded);
-          curlCtx.fillStyle = "#faf6ee";
-          curlCtx.fill();
-          curlCtx.shadowColor = "transparent";
-          curlCtx.clip();
+          // Shadow that the lifted page casts onto the newly revealed page.
+          if (curvedPeeled.length >= 3) {
+            ctx.save();
+            tracePoly(ctx, curvedPeeled);
+            ctx.clip();
+            const len = Math.min(110, Math.max(24, dist * 0.5));
+            const g = ctx.createLinearGradient(mid.x, mid.y, mid.x + n.x * len, mid.y + n.y * len);
+            g.addColorStop(0, `rgba(15,23,42,${(0.30 * curlAmount).toFixed(3)})`);
+            g.addColorStop(0.38, `rgba(15,23,42,${(0.10 * curlAmount).toFixed(3)})`);
+            g.addColorStop(1, "rgba(15,23,42,0)");
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, SPREAD_W, SPREAD_H);
+            ctx.restore();
+          }
 
-          const minX = Math.min(...folded.map((pt) => pt.x));
-          const maxX = Math.max(...folded.map((pt) => pt.x));
-          const minY = Math.min(...folded.map((pt) => pt.y));
-          const maxY = Math.max(...folded.map((pt) => pt.y));
-          curlCtx.fillStyle = "rgba(120, 108, 92, 0.18)";
-          for (let y = Math.floor(minY / 18) * 18; y <= maxY; y += 18) {
-            for (let x = Math.floor(minX / 18) * 18; x <= maxX; x += 18) {
-              curlCtx.fillRect(x + 1, y + 1, 1.5, 1.5);
+          // Isolated cast shadow of the folded flap: clipped to the spread minus
+          // the flap itself (even-odd), so it never bleeds over the flap.
+          if (folded.length >= 3 && curlAmount > 0) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, 0, SPREAD_W, SPREAD_H);
+            ctx.moveTo(folded[0].x, folded[0].y);
+            for (let i = 1; i < folded.length; i++) ctx.lineTo(folded[i].x, folded[i].y);
+            ctx.closePath();
+            ctx.clip("evenodd");
+            ctx.save();
+            ctx.translate(9 * curlAmount, 11 * curlAmount);
+            tracePoly(ctx, folded);
+            ctx.fillStyle = `rgba(15,23,42,${(0.20 * curlAmount).toFixed(3)})`;
+            if ("filter" in ctx) (ctx as any).filter = `blur(${(7 * curlAmount).toFixed(1)}px)`;
+            ctx.fill();
+            ctx.restore();
+            ctx.restore();
+          }
+
+          // Folded underside: clip to the reflected polygon, apply the pure
+          // reflection matrix (det = -1), draw the pre-rendered reverse face.
+          if (folded.length >= 3 && curlAmount > 0) {
+            ctx.save();
+            tracePoly(ctx, folded);
+            ctx.clip();
+
+            ctx.save();
+            ctx.globalAlpha = curlAmount;
+            const m = reflectionMatrix(mid, n);
+            ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+            ctx.drawImage(spec.flapCanvas, rect.x, 0, rect.w, PAGE_H);
+            ctx.restore();
+
+            // Paper curl light/shadow gradient across the folded flap.
+            const len = Math.min(150, Math.max(36, dist * 0.55));
+            const sg = ctx.createLinearGradient(mid.x, mid.y, mid.x - n.x * len, mid.y - n.y * len);
+            sg.addColorStop(0, `rgba(255,255,255,${(0.34 * curlAmount).toFixed(3)})`);
+            sg.addColorStop(0.10, `rgba(255,255,255,${(0.10 * curlAmount).toFixed(3)})`);
+            sg.addColorStop(0.45, `rgba(15,23,42,${(0.05 * curlAmount).toFixed(3)})`);
+            sg.addColorStop(1, `rgba(15,23,42,${(0.14 * curlAmount).toFixed(3)})`);
+            ctx.fillStyle = sg;
+            ctx.fillRect(0, 0, SPREAD_W, SPREAD_H);
+
+            // Crisp crease: a thin light catch-light on the flap and a tight
+            // contact shadow on the flat page. This is what sells the bend.
+            // Use the fold line itself, not precomputed intersections, so a
+            // tangent/touching fold still draws the crease.
+            if (curlAmount > 0.02) {
+              const dx = -n.y;
+              const dy = n.x;
+              const far = 1000;
+              const band = Math.min(38, 12 + dist * 0.14);
+              const flapBand = ctx.createLinearGradient(
+                mid.x - n.x * band, mid.y - n.y * band,
+                mid.x + n.x * band, mid.y + n.y * band
+              );
+              flapBand.addColorStop(0, `rgba(255,255,255,${(0.34 * curlAmount).toFixed(3)})`);
+              flapBand.addColorStop(0.45, `rgba(255,255,255,${(0.08 * curlAmount).toFixed(3)})`);
+              flapBand.addColorStop(0.62, `rgba(15,23,42,${(0.06 * curlAmount).toFixed(3)})`);
+              flapBand.addColorStop(1, "rgba(15,23,42,0)");
+              ctx.save();
+              tracePoly(ctx, folded);
+              ctx.clip();
+              ctx.fillStyle = flapBand;
+              ctx.fillRect(0, 0, SPREAD_W, SPREAD_H);
+              ctx.restore();
+
+              const flatBand = ctx.createLinearGradient(
+                mid.x - n.x * band, mid.y - n.y * band,
+                mid.x + n.x * band, mid.y + n.y * band
+              );
+              flatBand.addColorStop(0, "rgba(15,23,42,0)");
+              flatBand.addColorStop(0.42, "rgba(15,23,42,0)");
+              flatBand.addColorStop(0.55, `rgba(15,23,42,${(0.18 * curlAmount).toFixed(3)})`);
+              flatBand.addColorStop(0.82, `rgba(15,23,42,${(0.05 * curlAmount).toFixed(3)})`);
+              flatBand.addColorStop(1, "rgba(15,23,42,0)");
+              ctx.save();
+              tracePoly(ctx, flat);
+              ctx.clip();
+              ctx.fillStyle = flatBand;
+              ctx.fillRect(0, 0, SPREAD_W, SPREAD_H);
+              ctx.restore();
+
+              ctx.save();
+              tracePoly(ctx, folded);
+              ctx.clip();
+              ctx.strokeStyle = `rgba(255,255,255,${(0.42 * curlAmount).toFixed(3)})`;
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(mid.x - dx * far, mid.y - dy * far);
+              ctx.lineTo(mid.x + dx * far, mid.y + dy * far);
+              ctx.stroke();
+              ctx.restore();
+
+              ctx.save();
+              tracePoly(ctx, flat);
+              ctx.clip();
+              ctx.strokeStyle = `rgba(15,23,42,${(0.30 * curlAmount).toFixed(3)})`;
+              ctx.lineWidth = 4;
+              ctx.beginPath();
+              ctx.moveTo(mid.x - dx * far, mid.y - dy * far);
+              ctx.lineTo(mid.x + dx * far, mid.y + dy * far);
+              ctx.stroke();
+              ctx.restore();
             }
+
+            tracePoly(ctx, folded);
+            ctx.strokeStyle = `rgba(15,23,42,${(0.16 * curlAmount).toFixed(3)})`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.restore();
           }
-
-          const backLen = Math.min(180, Math.max(80, dist * 0.7));
-          const backGrad = curlCtx.createLinearGradient(
-            mid.x,
-            mid.y,
-            mid.x - n.x * backLen,
-            mid.y - n.y * backLen
-          );
-          backGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.18 * curlAmount).toFixed(3)})`);
-          backGrad.addColorStop(0.14, `rgba(255, 255, 255, ${(0.52 * curlAmount).toFixed(3)})`);
-          backGrad.addColorStop(0.32, `rgba(255, 255, 255, ${(0.08 * curlAmount).toFixed(3)})`);
-          backGrad.addColorStop(1, `rgba(15, 23, 42, ${(0.06 * curlAmount).toFixed(3)})`);
-          curlCtx.fillStyle = backGrad;
-          curlCtx.fillRect(0, 0, CURL_W, CURL_H);
-
-          tracePoly(curlCtx, folded);
-          curlCtx.strokeStyle = `rgba(15, 23, 42, ${(0.12 * curlAmount).toFixed(3)})`;
-          curlCtx.lineWidth = 1;
-          curlCtx.stroke();
-          curlCtx.restore();
-
-          // Crisp crease highlight along the fold itself.
-          curlCtx.save();
-          curlCtx.beginPath();
-          curlCtx.moveTo(inner.x, orig.y);
-          curlCtx.lineTo(orig.x, inner.y);
-          curlCtx.strokeStyle = `rgba(255, 255, 255, ${(0.5 * curlAmount).toFixed(3)})`;
-          curlCtx.lineWidth = 1.2;
-          curlCtx.stroke();
-          curlCtx.restore();
         }
 
-        function startCurlRelease(from: number, to: number, cornerTop: boolean, duration: number, ease: (t: number) => number) {
-          cancelCurlRelease();
-          const t0 = performance.now();
-          const step = (now: number) => {
-            const t = Math.min(1, (now - t0) / duration);
-            const p = from + (to - from) * ease(t);
-            drawCurl(p, cornerTop, false);
-            if (t < 1) curlReleaseRaf = requestAnimationFrame(step);
-            else {
-              curlReleaseRaf = null;
-              clearCurl();
-            }
+        function makePeelSpec(dir: "next" | "prev", leafIndex: number, totalLeaves = getLeaves().length) {
+          const leaves = getLeaves();
+          const leaf = leaves[leafIndex];
+          if (!leaf) return null;
+          const isNext = dir === "next";
+          const activePage = isNext ? leaf.front : leaf.back;
+          const flapFace = isNext ? leaf.back : leaf.front;
+          const underLeftLeaf = leaves[leafIndex - 1];
+          const underRightLeaf = leaves[leafIndex + 1];
+          const underLeft = underLeftLeaf
+            ? getFaceCanvas(underLeftLeaf.back, underLeftLeaf.isHardcover, leafIndex - 1, totalLeaves, "back")
+            : null;
+          const underRight = underRightLeaf
+            ? getFaceCanvas(underRightLeaf.front, underRightLeaf.isHardcover, leafIndex + 1, totalLeaves, "front")
+            : null;
+          const activeRect = isNext
+            ? { x: SPINE_X, y: 0, w: PAGE_W, h: PAGE_H }
+            : { x: 0, y: 0, w: PAGE_W, h: PAGE_H };
+          const freeX = isNext ? SPREAD_W : 0;
+          const mirrorX = isNext ? 0 : SPREAD_W;
+          return {
+            dir,
+            leafIndex,
+            activeRect,
+            activeCanvas: getFaceCanvas(activePage, leaf.isHardcover, leafIndex, totalLeaves, isNext ? "front" : "back"),
+            flapCanvas: getFaceCanvas(flapFace, leaf.isHardcover, leafIndex, totalLeaves, isNext ? "back" : "front"),
+            underLeft,
+            underRight,
+            frontType: activePage.type,
+            autoCorner: { x: freeX, y: SPREAD_H },
+            autoQEnd: { x: mirrorX, y: SPREAD_H }
           };
-          curlReleaseRaf = requestAnimationFrame(step);
         }
 
         // Torn edges are generated rather than hand-typed, so the depth
         // slider morphs the same shape instead of swapping polygons.
-        function tornPolygon(depth) {
+        function tornPolygonPoints(depth) {
           const d = (depth / 100) * 16;
           const rand = (n) => {
             const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -667,7 +1333,11 @@
             pts.push([d * (0.3 + 0.7 * rand(i + 31)), y - 6.25]);
           }
           pts.push([0, 0]);
-          return "polygon(" + pts.map(([x, y]) => `${x.toFixed(1)}% ${y.toFixed(1)}%`).join(", ") + ")";
+          return pts;
+        }
+
+        function tornPolygon(depth) {
+          return "polygon(" + tornPolygonPoints(depth).map(([x, y]) => `${x.toFixed(1)}% ${y.toFixed(1)}%`).join(", ") + ")";
         }
 
         function applyFx(el, item) {
@@ -708,6 +1378,7 @@
           if (faceData.type === "coverBack") {
             face.classList.add("hardcover", "back", "cover-back");
             face.innerHTML = `<div class="tuck-sheet ${state.newlyAddedPageIds.length ? "play" : ""}"></div><div class="cover-frame"><div class="cover-kicker">Arsip Selesai</div><div class="cover-title">Hub App</div><div class="cover-sub">Sampul Belakang</div></div><button type="button" class="add-page-slot" aria-label="Tambah Halaman"><span class="add-page-icon">+</span><span>Tambah Halaman</span></button>`;
+            face.querySelector(".add-page-slot")?.addEventListener("pointerdown", (e) => e.stopPropagation());
             face.querySelector(".add-page-slot")?.addEventListener("click", (e) => {
               e.stopPropagation();
               addNewPage();
@@ -719,6 +1390,7 @@
             face.classList.add("endpaper");
             if (leafIdx === totalLeaves - 1) {
               face.innerHTML = `<span>Endpaper · Linen Guard</span><button type="button" class="add-page-slot" aria-label="Tambah Halaman"><span class="add-page-icon">+</span><span>Tambah Halaman</span></button>`;
+              face.querySelector(".add-page-slot")?.addEventListener("pointerdown", (e) => e.stopPropagation());
               face.querySelector(".add-page-slot")?.addEventListener("click", (e) => {
                 e.stopPropagation();
                 addNewPage();
@@ -733,10 +1405,6 @@
           const isEditing = state.editingPageId === page.id;
           face.classList.add("paper");
           if (isEditing) face.classList.add("editing");
-
-          const sheen = document.createElement("div");
-          sheen.className = "crease-sheen";
-          face.appendChild(sheen);
 
           const pageNumberEl = document.createElement("div");
           pageNumberEl.className = "page-number";
@@ -852,217 +1520,226 @@
           return face;
         }
 
-        function holdLeafZUntilDone(el, targetZ) {
-          const prevTimer = leafTimers.get(el);
-          if (prevTimer) clearTimeout(prevTimer);
-          const prevEnd = leafZHandlers.get(el);
-          if (prevEnd) el.removeEventListener("transitionend", prevEnd);
-          leafZHandlers.delete(el);
-          el.style.zIndex = 260;
+        let dragFlip: any = null;
+        let peelAnim: { raf: number } | null = null;
+        let peelPointerEl: HTMLDivElement | null = null;
+        let peelDrawRaf = 0;
 
-          const finish = () => {
-            const timer = leafTimers.get(el);
-            if (timer) clearTimeout(timer);
-            leafTimers.delete(el);
-            el.style.zIndex = targetZ;
-            el.classList.remove("flipping", "spring-back");
-            el.removeEventListener("transitionend", onEnd);
-            leafZHandlers.delete(el);
-            syncLeafVisibility();
-            const book = el.closest(".book");
-            if (book && !book.querySelector(".leaf.flipping")) bookEl0.classList.remove("is-flipping");
-          };
-          const onEnd = (ev) => {
-            if (ev.propertyName === "transform") finish();
-          };
-          el.addEventListener("transitionend", onEnd);
-          leafTimers.set(el, setTimeout(finish, 760));
-        }
-
-        function flipTo(nextCount) {
-          if (state.editingPageId) return;
-          const totalLeaves = getLeaves().length;
-          const clamped = Math.max(0, Math.min(totalLeaves, nextCount));
-          const prev = state.flippedCount;
-          state.flippedCount = clamped;
-          cancelCurlRelease();
-          clearCurl();
-
-          let hasFlipping = false;
-          leafEls.forEach((el, idx) => {
-            const wasFlipped = idx < prev;
-            const willFlip = idx < clamped;
-            const targetZ = willFlip ? 10 + idx : 100 - idx;
-            el.classList.remove("no-transition", "spring-back");
-            if (wasFlipped !== willFlip) {
-              holdLeafZUntilDone(el, targetZ);
-              el.classList.add("flipping");
-              hasFlipping = true;
-            } else {
-              el.style.zIndex = targetZ;
-            }
-            el.style.transform = willFlip ? "rotateY(-180deg) skewY(0deg) scaleX(1)" : "rotateY(0deg) skewY(0deg) scaleX(1)";
-              });
-
-          if (hasFlipping) {
-            elementId("book").classList.add("is-flipping");
+        function showPeelPointer(clientX: number, clientY: number) {
+          if (!peelPointerEl) {
+            const el = document.createElement("div");
+            el.className = "peel-pointer";
+            el.innerHTML = `<span class="peel-pointer-dot"></span><span class="peel-pointer-label">Geser balik untuk melepas</span>`;
+            document.body.appendChild(el);
+            peelPointerEl = el;
           }
-
-          renderDock();
-          syncFlipZones();
-          updateBookClasses();
-          syncLeafVisibility();
-          saveState();
+          peelPointerEl.style.transform = `translate3d(${clientX}px, ${clientY}px, 0)`;
+          peelPointerEl.classList.add("show");
         }
 
-        function startFlipDrag(e, leafIndex, dir) {
-          if (state.editingPageId) return;
-          const totalLeaves = getLeaves().length;
-          if (leafIndex < 0 || leafIndex >= totalLeaves) return;
+        function hidePeelPointer() {
+          if (peelPointerEl) peelPointerEl.classList.remove("show");
+        }
+
+        function cancelPeelAnimation() {
+          if (peelAnim) {
+            cancelAnimationFrame(peelAnim.raf);
+            peelAnim = null;
+          }
+        }
+
+        function peelScalar(corner: { x: number; y: number }, Q: { x: number; y: number }, qEnd: { x: number; y: number }) {
+          const vx = qEnd.x - corner.x, vy = qEnd.y - corner.y;
+          const len2 = vx * vx + vy * vy || 1;
+          return Math.max(0, Math.min(1, ((Q.x - corner.x) * vx + (Q.y - corner.y) * vy) / len2));
+        }
+
+        function startPeelAnimation(
+          spec: any,
+          corner: { x: number; y: number },
+          fromScalar: number,
+          toScalar: number,
+          duration: number,
+          ease: (x: number) => number,
+          onDone?: () => void
+        ) {
+          cancelPeelAnimation();
+          const qEnd = spec.autoQEnd;
+          const t0 = performance.now();
+          const apply = (now: number) => {
+            if (!peelAnim) return;
+            const t = Math.min(1, (now - t0) / duration);
+            const u = Math.max(0, Math.min(1, fromScalar + (toScalar - fromScalar) * ease(t)));
+            const q = {
+              x: corner.x + (qEnd.x - corner.x) * u,
+              y: corner.y + (qEnd.y - corner.y) * u
+            };
+            drawPeelFrame(spec, corner, q);
+            if (t < 1) {
+              peelAnim.raf = requestAnimationFrame(apply);
+            } else {
+              peelAnim = null;
+              if (toScalar === 0) clearCurl();
+              onDone?.();
+            }
+          };
+          peelAnim = { raf: 0 };
+          peelAnim.raf = requestAnimationFrame(apply);
+        }
+
+        function applyFlipCount(nextCount: number, options: { keepCurl?: boolean } = {}) {
+          const leaves = getLeaves();
+          const clamped = Math.max(0, Math.min(leaves.length, Math.round(nextCount)));
+          const prev = state.flippedCount;
+          if (clamped === prev) return;
+          cancelPeelAnimation();
+          state.flippedCount = clamped;
+          renderBook();
+          scheduleSave();
+          scheduleApiSave();
+          if (!options.keepCurl && Math.abs(clamped - prev) > 1) clearCurl();
+          prewarmPeelFaces();
+        }
+
+        function flipTo(nextCount: number) {
+          const leaves = getLeaves();
+          if (state.editingPageId) {
+            showToast("Selesai edit halaman dulu sebelum membalik.");
+            return;
+          }
+          if (dragFlip) return;
+          const clamped = Math.max(0, Math.min(leaves.length, Math.round(nextCount)));
+          if (clamped === state.flippedCount) return;
+          const diff = clamped - state.flippedCount;
+          if (Math.abs(diff) === 1) {
+            const dir = diff > 0 ? "next" : "prev";
+            const leafIndex = dir === "next" ? state.flippedCount : state.flippedCount - 1;
+            const spec = makePeelSpec(dir, leafIndex, leaves.length);
+            applyFlipCount(clamped);
+            if (spec) {
+              startPeelAnimation(spec, spec.autoCorner, 0, 1, 760, EASE_FLIP, () => {
+                clearCurl();
+                prewarmPeelFaces();
+              });
+            } else {
+              clearCurl();
+            }
+          } else {
+            applyFlipCount(clamped);
+            clearCurl();
+          }
+        }
+
+        function startFlipDrag(e: PointerEvent, dir: "next" | "prev", leafIndex: number) {
           e.preventDefault();
           e.stopPropagation();
+          if (state.editingPageId || dragFlip || peelAnim) return;
+          if (dir === "next" && state.flippedCount !== leafIndex) return;
+          if (dir === "prev" && state.flippedCount !== leafIndex + 1) return;
 
-          const el = leafEls[leafIndex];
-          const pendingZ = leafTimers.get(el);
-          if (pendingZ) clearTimeout(pendingZ);
-          leafTimers.delete(el);
-          const pendingEnd = leafZHandlers.get(el);
-          if (pendingEnd) el.removeEventListener("transitionend", pendingEnd);
-          leafZHandlers.delete(el);
-          const isHardcover = leafIndex === 0 || leafIndex === totalLeaves - 1;
-          // Start at the exact end state to avoid an initial jump.
-          const startProgress = dir === "next" ? 0 : 1;
+          const leaves = getLeaves();
+          const leaf = leaves[leafIndex];
+          if (!leaf) return;
+          const spec = makePeelSpec(dir, leafIndex, leaves.length);
+          if (!spec) return;
 
-          const bookEl0 = elementId("book");
-          const bm = getComputedStyle(bookEl0).transform;
-          if (curlCanvas) curlCanvas.style.transform = bm && bm !== "none" ? bm : "none";
-          clearCurl();
+          const bookEl0 = document.getElementById("book");
+          if (!bookEl0) return;
+          syncCurlCanvasTransform();
+          const rectPx = bookEl0.getBoundingClientRect();
+          if (rectPx.width < 10) return;
+          const layoutScale = Math.max(0.0001, rectPx.width / SPREAD_W);
+          const toSpread = (cx: number, cy: number) => ({
+            x: (cx - rectPx.left) / layoutScale,
+            y: (cy - rectPx.top) / layoutScale
+          });
+          const cornerTop = Math.max(48, Math.min(SPREAD_H - 48, (e.clientY - rectPx.top) / layoutScale));
+          const corner = { x: dir === "next" ? SPREAD_W : 0, y: cornerTop };
+          let lastClientX = e.clientX, lastClientY = e.clientY;
+          let lastQ = toSpread(e.clientX, e.clientY);
+          let armed = false;
+          let holdTimer: ReturnType<typeof setTimeout> | null = null;
+          const targetEl = bookEl0.querySelector(".face") ? (bookEl0 as HTMLElement) : null;
 
-          const bookEl = bookEl0.getBoundingClientRect();
-          const relY = bookEl.height > 0 ? (e.clientY - bookEl.top) / bookEl.height : 0.5;
-          const cornerTop = relY < 0.5;
+          dragFlip = { dir, leafIndex, targetEl, cornerTop, isHardcover: leaf.isHardcover, spec };
 
-          dragFlip = {
-            leafIndex,
-            el,
-            dir,
-            isHardcover,
-            cornerTop,
-            startX: e.clientX,
-            startY: e.clientY,
-            lastX: e.clientX,
-            lastY: e.clientY,
-            startT: performance.now(),
-            lastT: performance.now(),
-            velocity: 0
+          const armPeel = () => {
+            if (armed || !dragFlip) return;
+            armed = true;
+            clearCurl();
+            drawPeelFrame(spec, corner, lastQ);
           };
 
-          targetProgress = startProgress;
-          renderProgress = startProgress;
-          el.classList.add("flipping", "no-transition");
-          el.style.zIndex = 260;
-          bookEl0.classList.add("is-flipping");
-
-          const onMove = (ev) => {
+          const onMove = (ev: PointerEvent) => {
             if (!dragFlip) return;
-            const dx = ev.clientX - dragFlip.startX;
-            const span = 240;
-            let p = dir === "next" ? Math.max(0, Math.min(1, -dx / span)) : Math.max(0, Math.min(1, 1 - dx / span));
-            const now = performance.now();
-            const dt = Math.max(8, now - dragFlip.lastT);
-            dragFlip.velocity = (ev.clientX - dragFlip.lastX) / dt;
-            dragFlip.lastX = ev.clientX;
-            dragFlip.lastY = ev.clientY;
-            dragFlip.lastT = now;
-            targetProgress = p;
+            ev.preventDefault();
+            lastClientX = ev.clientX;
+            lastClientY = ev.clientY;
+            lastQ = toSpread(ev.clientX, ev.clientY);
+            if (armed) drawPeelFrame(spec, corner, lastQ);
+            showPeelPointer(ev.clientX, ev.clientY);
           };
 
-          const cleanupDrag = (ev) => {
+          const cleanup = () => {
+            if (holdTimer) {
+              clearTimeout(holdTimer);
+              holdTimer = null;
+            }
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
-            window.removeEventListener("pointercancel", cleanupDrag);
-            if (!dragFlip) return;
-            cancelAnimationFrame(rafId);
-            rafId = null;
-
-            const { leafIndex: idx, el: targetEl, dir: d, velocity, lastX, lastY, startX, startY, startT, cornerTop, isHardcover } = dragFlip;
+            window.removeEventListener("pointercancel", onUp);
             dragFlip = null;
-            bookEl0.classList.remove("is-dragging");
-            const isTap = ev?.type !== "pointercancel"
-              && Math.abs(lastX - startX) < 6
-              && Math.abs(lastY - startY) < 6
-              && performance.now() - startT < 350;
+            hidePeelPointer();
+          };
 
-            if (isTap) {
-              const leaf = getLeaves()[idx];
-              const page = idx < state.flippedCount ? leaf?.back : leaf?.front;
-              if (page) {
+          const commitDrag = (ev: PointerEvent) => {
+            const Q = toSpread(ev.clientX, ev.clientY);
+            const clampedQ = clampToSpineAnchors(corner, Q);
+            const reach = dir === "next"
+              ? (SPREAD_W - clampedQ.x) / SPREAD_W
+              : clampedQ.x / SPREAD_W;
+            const willFlip = armed && reach > 0.16;
+            if (willFlip) {
+              const nextCount = dir === "next" ? leafIndex + 1 : leafIndex;
+              applyFlipCount(nextCount, { keepCurl: true });
+              const current = peelScalar(corner, clampedQ, spec.autoQEnd);
+              startPeelAnimation(spec, corner, current, 1, 620, EASE_FLIP, () => {
                 clearCurl();
-                targetEl.style.zIndex = String(idx < state.flippedCount ? 10 + idx : 100 - idx);
-                targetEl.style.transform = idx < state.flippedCount
-                  ? "rotateY(-180deg) skewY(0deg) scaleX(1)"
-                  : "rotateY(0deg) skewY(0deg) scaleX(1)";
-                targetEl.classList.remove("no-transition", "flipping");
-                bookEl0.classList.remove("is-flipping");
-                return;
+                prewarmPeelFaces();
+              });
+            } else {
+              const current = peelScalar(corner, clampedQ, spec.autoQEnd);
+              if (armed && current > 0.002) {
+                startPeelAnimation(spec, corner, current, 0, 520, EASE_SPRING, () => clearCurl());
+              } else {
+                cancelPeelAnimation();
+                clearCurl();
               }
             }
-
-            const shouldCommit = d === "next"
-              ? (targetProgress > 0.30 || velocity < -0.45)
-              : (targetProgress < 0.70 || velocity > 0.45);
-
-            const nextCount = shouldCommit ? (d === "next" ? idx + 1 : idx) : state.flippedCount;
-            const isSpringBack = nextCount === state.flippedCount;
-            if (isSpringBack) targetEl.classList.add("spring-back");
-            else targetEl.classList.remove("spring-back");
-            targetEl.classList.remove("no-transition");
-            
-            state.flippedCount = nextCount;
-            const targetZ = nextCount > idx ? 10 + idx : 100 - idx;
-            holdLeafZUntilDone(targetEl, targetZ);
-
-            // Set a clean transform list so that the CSS transition interpolates all parts.
-            const final = nextCount > idx ? "rotateY(-180deg) skewY(0deg) scaleX(1)" : "rotateY(0deg) skewY(0deg) scaleX(1)";
-            targetEl.style.transform = final;
-            targetEl.querySelectorAll(".crease-sheen").forEach((s) => (s.style.opacity = "0"));
-            cancelCurlRelease();
-            if (isHardcover) clearCurl();
-            else startCurlRelease(renderProgress, isSpringBack ? 0 : 1, cornerTop, isSpringBack ? 560 : 720, isSpringBack ? EASE_SPRING : EASE_FLIP);
-
-            renderDock();
-            syncFlipZones();
-            updateBookClasses();
-            saveState();
           };
 
-          const onUp = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onUp);
-            cleanupDrag();
-          };
+          function onUp(ev: PointerEvent) {
+            if (!dragFlip) return;
+            const wasArmed = armed;
+            if (wasArmed) {
+              commitDrag(ev);
+            } else {
+              cancelPeelAnimation();
+              clearCurl();
+            }
+            cleanup();
+          }
 
-          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointermove", onMove, { passive: false });
           window.addEventListener("pointerup", onUp);
-          window.addEventListener("pointercancel", cleanupDrag);
-          stepDragFrame();
-        }
+          window.addEventListener("pointercancel", onUp);
 
-        function stepDragFrame() {
-          if (!dragFlip) return;
-          renderProgress += (targetProgress - renderProgress) * 0.24;
-          const deg = -180 * renderProgress;
-          const bend = dragFlip.isHardcover ? 0 : Math.sin(renderProgress * Math.PI);
-          drawCurl(renderProgress, dragFlip.cornerTop, dragFlip.isHardcover);
-          const skewY = bend * (dragFlip.dir === "next" ? -3.2 : 3.2);
-          const scaleX = 1 - bend * 0.03;
-
-          dragFlip.el.style.transform = `rotateY(${deg}deg) skewY(${skewY}deg) scaleX(${scaleX})`;
-          dragFlip.el.querySelectorAll(".crease-sheen").forEach((s) => {
-            s.style.opacity = String(Math.min(0.65, bend * 0.65));
-          });
-
-          rafId = requestAnimationFrame(stepDragFrame);
+          holdTimer = setTimeout(() => {
+            holdTimer = null;
+            if (!dragFlip) return;
+            armPeel();
+            showPeelPointer(lastClientX, lastClientY);
+          }, 110);
         }
 
         function toggleEditPage(pageId) {
@@ -1135,7 +1812,7 @@
 
           setTimeout(() => {
             state.newlyAddedPageIds = [];
-            document.querySelectorAll(".leaf.tuck-glow").forEach((n) => n.classList.remove("tuck-glow"));
+            document.querySelectorAll(".tuck-glow").forEach((n) => n.classList.remove("tuck-glow"));
             document.querySelectorAll(".tuck-badge.show").forEach((n) => n.classList.remove("show"));
           }, 2400);
         }
@@ -1143,26 +1820,7 @@
         function updateBookCentering() {
           // Keep book classes in sync after structural changes
           updateBookClasses();
-
-          const leaves = getLeaves();
-          const target = state.flippedCount;
-          if (target < 0 || target >= leaves.length - 1) return;
-
-          // Re-apply the spread z-order after renderBook replaces leafEls.
-          const newZ = Math.max(100 - target, 100 - (leaves.length - 1) + 1);
-          const endZ = Math.min(100 - (leaves.length - 1), newZ - 1);
-          leafEls.forEach((el, idx) => {
-            const zIndex = idx < state.flippedCount
-              ? 10 + idx
-              : idx === state.flippedCount
-                ? newZ
-                : idx === leaves.length - 1
-                  ? endZ
-                  : 100 - idx;
-            el.style.zIndex = String(zIndex);
-            el.dataset.spreadZ = String(zIndex);
-          });
-          syncLeafVisibility();
+          prewarmPeelFaces();
         }
 
         let toastTimer = null;
@@ -1398,6 +2056,11 @@
           const applied = Math.max(0.36, scale);
           scaler.style.transform = `translate(-50%, -50%) scale(${applied})`;
           scaler.style.setProperty("--book-inv", String(1 / applied));
+          const nextInv = 1 / applied;
+          if (Math.abs(nextInv - layoutInv) > 0.002) {
+            layoutInv = nextInv;
+            schedulePrewarmFaces();
+          }
           if (state.editingPageId) scheduleEditDockPosition();
         }
 

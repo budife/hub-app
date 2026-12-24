@@ -54,7 +54,6 @@
       align-items: center;
       justify-content: center;
       overflow: hidden;
-      perspective: 2400px;
     }
 
     .book-scaler {
@@ -70,7 +69,6 @@
       position: relative;
       width: calc(var(--page-w) * 2);
       height: var(--page-h);
-      transform-style: preserve-3d;
       transition: transform 0.72s var(--flip-ease);
     }
 
@@ -136,32 +134,6 @@
       opacity: 0;
     }
 
-    .leaf {
-      position: absolute;
-      top: 0;
-      left: var(--page-w);
-      width: var(--page-w);
-      height: var(--page-h);
-      transform-origin: left center;
-      transform-style: preserve-3d;
-      transition: transform 0.72s var(--flip-ease);
-    }
-
-    /* Promote only the leaf that is actually animating; the rest stay cheap. */
-    .leaf.flipping,
-    .leaf.spring-back { will-change: transform; }
-
-    .leaf.no-transition { transition: none !important; }
-    .leaf.spring-back { transition: transform 0.56s var(--spring-ease); }
-
-    /* While a leaf flips, only that leaf animates; block stray pointer hits. */
-    .book.is-flipping .leaf:not(.flipping) { transition: none; }
-    .book.is-flipping .leaf:not(.flipping) .flip-zone { pointer-events: none; }
-
-    .leaf.tuck-glow .face.front,
-    .leaf.tuck-glow .face.back {
-      box-shadow: inset 0 0 0 3px rgba(37, 99, 235, 0.65);
-    }
 
     .back-stack-ripple {
       position: absolute;
@@ -198,8 +170,12 @@
     }
 
     .face.back {
-      transform: rotateY(180deg);
       border-radius: 12px 2px 2px 12px;
+    }
+
+    .face.tuck-glow {
+      box-shadow: inset 0 0 0 3px rgba(37, 99, 235, 0.65);
+      animation: pageTuckIn 0.8s var(--flip-ease) both;
     }
 
     .face.hardcover {
@@ -304,10 +280,6 @@
     .book.edit-locked .add-page-slot {
       opacity: 0;
       pointer-events: none;
-    }
-
-    .leaf.tuck-glow .face.front {
-      animation: pageTuckIn 0.8s var(--flip-ease) both;
     }
 
     @keyframes pageTuckIn {
@@ -417,6 +389,91 @@
       transform-origin: 0 0;
     }
 
+    /* Static spread faces for the canvas peel renderer. */
+    .spread-page {
+      position: absolute;
+      top: 0;
+      width: var(--page-w);
+      height: var(--page-h);
+    }
+
+    .spread-page.left { left: 0; }
+    .spread-page.right { left: var(--page-w); }
+
+    .spread-page .face,
+    .spread-page .face.back,
+    .spread-page .face.hardcover {
+      position: absolute;
+      inset: 0;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      transform: none;
+      backface-visibility: visible;
+      -webkit-backface-visibility: visible;
+    }
+
+    .spread-page.left .face { border-radius: 12px 2px 2px 12px; }
+    .spread-page.right .face { border-radius: 2px 12px 12px 2px; }
+    .spread-page .face.hardcover { padding: 36px; }
+
+    .curl-canvas {
+      transform-origin: 50% 50%;
+      transition: transform 0.72s var(--flip-ease);
+    }
+
+    #book.is-closed + #curlCanvas { transform: translateX(-25%); }
+    #book.is-finished + #curlCanvas { transform: translateX(25%); }
+
+    @media (max-width: 700px) and (orientation: portrait) {
+      #book.is-closed + #curlCanvas {
+        transform-origin: 75% 50%;
+        transform: translateX(-25%) scale(1.5);
+      }
+
+      #book.is-finished + #curlCanvas {
+        transform-origin: 25% 50%;
+        transform: translateX(25%) scale(1.5);
+      }
+    }
+
+    .peel-pointer {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 0 0 10px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.12s ease;
+      will-change: transform;
+    }
+
+    .peel-pointer.show { opacity: 1; }
+
+    .peel-pointer-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #f8fafc;
+      box-shadow: 0 0 0 4px rgba(37,99,235,0.28), 0 2px 8px rgba(15,23,42,0.35);
+      flex: none;
+    }
+
+    .peel-pointer-label {
+      font: 600 10px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #f8fafc;
+      background: rgba(15,23,42,0.78);
+      padding: 5px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      backface-visibility: hidden;
+    }
+
     .page-number {
       position: absolute;
       left: 50%;
@@ -454,7 +511,7 @@
     }
 
     .page-action.is-back {
-      transform: rotateY(180deg) translateZ(1px);
+      transform: translateZ(1px);
     }
 
     .page-edit {
@@ -477,7 +534,7 @@
     }
 
     .page-action:active { transform: translateZ(1px) scale(0.96); }
-    .page-action.is-back:active { transform: rotateY(180deg) translateZ(1px) scale(0.96); }
+    .page-action.is-back:active { transform: translateZ(1px) scale(0.96); }
 
     .tuck-badge {
       position: absolute;
