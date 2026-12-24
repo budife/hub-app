@@ -231,16 +231,25 @@ export function renderPageCurl({
       mid.x - n.x * Math.min(180, Math.max(80, dist * 0.7)),
       mid.y - n.y * Math.min(180, Math.max(80, dist * 0.7))
     );
-    backGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.18 * curlAmount).toFixed(3)})`);
-    backGrad.addColorStop(0.14, `rgba(255, 255, 255, ${(0.52 * curlAmount).toFixed(3)})`);
-    backGrad.addColorStop(0.32, `rgba(255, 255, 255, ${(0.08 * curlAmount).toFixed(3)})`);
-    backGrad.addColorStop(1, `rgba(15, 23, 42, ${(0.06 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.14 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(0.14, `rgba(255, 255, 255, ${(0.38 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(0.32, `rgba(255, 255, 255, ${(0.05 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(1, `rgba(15, 23, 42, ${(0.04 * curlAmount).toFixed(3)})`);
     ctx.fillStyle = backGrad;
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
 
     tracePoly(ctx, folded);
     ctx.strokeStyle = `rgba(15, 23, 42, ${(0.12 * curlAmount).toFixed(3)})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const creaseX = -n.y;
+    const creaseY = n.x;
+    ctx.beginPath();
+    ctx.moveTo(mid.x - creaseX * 1000, mid.y - creaseY * 1000);
+    ctx.lineTo(mid.x + creaseX * 1000, mid.y + creaseY * 1000);
+    ctx.strokeStyle = `rgba(15, 23, 42, ${(0.10 * curlAmount).toFixed(3)})`;
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.restore();

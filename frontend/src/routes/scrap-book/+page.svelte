@@ -879,7 +879,9 @@
         }
 
         function curlDpr(): number {
-          return Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+          // 2x is enough for the 820x540 spread; 3x makes every flip frame
+          // ~2.25x the pixels for no visible gain at this size.
+          return 2;
         }
 
         function initCurlCanvas() {
@@ -1227,6 +1229,19 @@
         let peelAnim: { raf: number } | null = null;
         let peelPointerEl: HTMLDivElement | null = null;
         let peelDrawRaf = 0;
+        let peelDrawQueued = false;
+        let pendingQ: { x: number; y: number } | null = null;
+
+        function queuePeelDraw(spec: any, corner: { x: number; y: number }, q: { x: number; y: number }) {
+          pendingQ = q;
+          if (peelDrawQueued) return;
+          peelDrawQueued = true;
+          requestAnimationFrame(() => {
+            peelDrawQueued = false;
+            if (!dragFlip?.active || !pendingQ) return;
+            drawPeelFrame(spec, corner, pendingQ);
+          });
+        }
 
         function showPeelPointer(clientX: number, clientY: number) {
           if (!peelPointerEl) {
@@ -1376,7 +1391,7 @@
             armed = true;
             dragFlip.active = true;
             clearCurl();
-            drawPeelFrame(spec, corner, lastQ);
+            queuePeelDraw(spec, corner, lastQ);
           };
 
           const onMove = (ev: PointerEvent) => {
@@ -1390,9 +1405,9 @@
               armed = true;
               dragFlip.active = true;
               clearCurl();
-              drawPeelFrame(spec, corner, lastQ);
+              queuePeelDraw(spec, corner, lastQ);
             } else if (armed) {
-              drawPeelFrame(spec, corner, lastQ);
+              queuePeelDraw(spec, corner, lastQ);
             }
             showPeelPointer(ev.clientX, ev.clientY);
           };
