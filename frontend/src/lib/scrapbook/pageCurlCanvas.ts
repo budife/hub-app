@@ -33,6 +33,36 @@ export interface RenderCurlParams {
   backFace: HTMLCanvasElement;
 }
 
+function curveFreeEdge(poly: Point[], mid: Point, n: Point, amount: number): Point[] {
+  if (amount <= 0) return poly;
+  const onFold = (p: Point) => Math.abs((p.x - mid.x) * n.x + (p.y - mid.y) * n.y) < 2.5;
+  const out: Point[] = [];
+  const push = (p: Point) => {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 0.1) out.push({ ...p });
+  };
+  const count = poly.length;
+  for (let i = 0; i < count; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % count];
+    const pFold = onFold(p);
+    const qFold = onFold(q);
+    if (pFold && qFold) {
+      push(p);
+      continue;
+    }
+    push(p);
+    const steps = pFold || qFold ? 1 : 6;
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      const bulge = amount * Math.sin(Math.PI * t);
+      push({ x: p.x + (q.x - p.x) * t + n.x * bulge, y: p.y + (q.y - p.y) * t + n.y * bulge });
+    }
+    push(q);
+  }
+  return out;
+}
+
 function clampToCircle(px: number, py: number, cx: number, cy: number, r: number): Point {
   const dx = px - cx;
   const dy = py - cy;
@@ -131,11 +161,12 @@ export function renderPageCurl({
 
   const peeled = clipPolygon(pagePoly, mid, n, true);
   const flat = clipPolygon(pagePoly, mid, n, false);
-  const folded = peeled.map((p) => reflectPoint(p, mid, n));
+  const peeledCurved = curveFreeEdge(peeled, mid, n, 56 * curlAmount);
+  const folded = peeledCurved.map((p) => reflectPoint(p, mid, n));
 
   if (peeled.length >= 3) {
     ctx.save();
-    tracePoly(ctx, peeled);
+    tracePoly(ctx, peeledCurved);
     ctx.clip();
     ctx.drawImage(underFace, 0, 0, underFace.width, underFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
 
