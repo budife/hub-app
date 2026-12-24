@@ -417,6 +417,223 @@
           if (el.style.getPropertyValue(name)) el.style.removeProperty(name);
         }
 
+        // Paper curl: canvas 2D, clipped polygon + reflected flap + drop shadow.
+        // Geometry mirrors the page-turn demo: a grab point on the free edge
+        // defines a fold line, the peeled corner is clipped and reflected.
+        const CURL_W = 820;
+        const CURL_H = 540;
+        const CURL_SPINE = 410;
+        const curlDpr = () => Math.min(window.devicePixelRatio || 1, 2);
+
+        let curlCanvas = null as HTMLCanvasElement | null;
+        let curlCtx = null as CanvasRenderingContext2D | null;
+        let curlReleaseRaf = null;
+
+        function initCurlCanvas() {
+          curlCanvas = document.getElementById("curlCanvas") as HTMLCanvasElement | null;
+          if (!curlCanvas) return;
+          const dpr = curlDpr();
+          curlCanvas.width = Math.round(CURL_W * dpr);
+          curlCanvas.height = Math.round(CURL_H * dpr);
+          curlCtx = curlCanvas.getContext("2d");
+          if (curlCtx) curlCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function clearCurl() {
+          if (!curlCtx || !curlCanvas) return;
+          curlCtx.setTransform(1, 0, 0, 1, 0, 0);
+          curlCtx.clearRect(0, 0, curlCanvas.width, curlCanvas.height);
+          curlCtx.setTransform(curlDpr(), 0, 0, curlDpr(), 0, 0);
+        }
+
+        function cancelCurlRelease() {
+          if (curlReleaseRaf) cancelAnimationFrame(curlReleaseRaf);
+          curlReleaseRaf = null;
+        }
+
+        function tracePoly(c: CanvasRenderingContext2D, poly: { x: number; y: number }[]) {
+          if (!poly.length) return;
+          c.beginPath();
+          c.moveTo(poly[0].x, poly[0].y);
+          for (let i = 1; i < poly.length; i++) c.lineTo(poly[i].x, poly[i].y);
+          c.closePath();
+        }
+
+        function clipPolygon(poly: { x: number; y: number }[], mid: { x: number; y: number }, n: { x: number; y: number }, keepPositive: boolean) {
+          const out: { x: number; y: number }[] = [];
+          const sgn = keepPositive ? 1 : -1;
+          for (let i = 0; i < poly.length; i++) {
+            const A = poly[i];
+            const B = poly[(i + 1) % poly.length];
+            const dA = ((A.x - mid.x) * n.x + (A.y - mid.y) * n.y) * sgn;
+            const dB = ((B.x - mid.x) * n.x + (B.y - mid.y) * n.y) * sgn;
+            if (dA >= 0) out.push(A);
+            if ((dA >= 0 && dB < 0) || (dA < 0 && dB >= 0)) {
+              const t = dA / (dA - dB);
+              out.push({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t });
+            }
+          }
+          return out;
+        }
+
+        function reflectPoint(P: { x: number; y: number }, mid: { x: number; y: number }, n: { x: number; y: number }) {
+          const d = (P.x - mid.x) * n.x + (P.y - mid.y) * n.y;
+          return { x: P.x - 2 * d * n.x, y: P.y - 2 * d * n.y };
+        }
+
+        function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+          const cx = 3 * x1;
+          const bx = 3 * (x2 - x1) - cx;
+          const ax = 1 - cx - bx;
+          const cy = 3 * y1;
+          const by = 3 * (y2 - y1) - cy;
+          const ay = 1 - cy - by;
+          const sx = (t: number) => ((ax * t + bx) * t + cx) * t;
+          const sy = (t: number) => ((ay * t + by) * t + cy) * t;
+          const sdx = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
+          return (x: number) => {
+            let t = Math.max(0, Math.min(1, x));
+            for (let i = 0; i < 8; i++) {
+              const dx = sx(t) - x;
+              const d = sdx(t);
+              if (Math.abs(dx) < 1e-5 || Math.abs(d) < 1e-7) break;
+              t -= dx / d;
+              if (t < 0) t = 0;
+              if (t > 1) t = 1;
+            }
+            return sy(t);
+          };
+        }
+
+        const EASE_FLIP = cubicBezier(0.22, 0.85, 0.32, 1);
+        const EASE_SPRING = cubicBezier(0.34, 1.38, 0.42, 1);
+
+        function drawCurl(progress: number, cornerTop: boolean, isHardcover: boolean) {
+          if (!curlCtx) return;
+          clearCurl();
+          if (isHardcover) return;
+          const p = Math.max(0, Math.min(1, progress));
+          if (p <= 0 || p >= 1) return;
+
+          const theta = Math.PI * p;
+          const bend = Math.sin(theta);
+          const freeX = CURL_SPINE + CURL_SPINE * Math.cos(theta);
+          const avail = Math.abs(freeX - CURL_SPINE);
+          const d = Math.min(bend * 150, avail * 0.58);
+          if (d < 3) return;
+
+          const dirX = freeX > CURL_SPINE ? -1 : 1;
+          const dirY = cornerTop ? 1 : -1;
+          const orig = { x: freeX, y: cornerTop ? 0 : CURL_H };
+          const inner = { x: freeX + dirX * d, y: orig.y + dirY * d };
+          const mid = { x: (orig.x + inner.x) / 2, y: (orig.y + inner.y) / 2 };
+          const nRaw = { x: orig.x - inner.x, y: orig.y - inner.y };
+          const nLen = Math.hypot(nRaw.x, nRaw.y) || 1;
+          const n = { x: nRaw.x / nLen, y: nRaw.y / nLen };
+
+          const pagePoly = [
+            { x: CURL_SPINE, y: 0 },
+            { x: freeX, y: 0 },
+            { x: freeX, y: CURL_H },
+            { x: CURL_SPINE, y: CURL_H }
+          ];
+          const peeled = clipPolygon(pagePoly, mid, n, true);
+          const folded = peeled.map((pt) => reflectPoint(pt, mid, n));
+          if (folded.length < 3) return;
+
+          const dist = Math.hypot(orig.x - inner.x, orig.y - inner.y);
+          const curlAmount = Math.min(1, Math.max(0, d / 70));
+
+          // Shadow in the peeled region, like the demo's under-page gradient.
+          if (peeled.length >= 3) {
+            curlCtx.save();
+            tracePoly(curlCtx, peeled);
+            curlCtx.clip();
+            const shadowGrad = curlCtx.createLinearGradient(
+              mid.x,
+              mid.y,
+              mid.x + n.x * Math.min(72, dist * 0.45),
+              mid.y + n.y * Math.min(72, dist * 0.45)
+            );
+            shadowGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.28 * curlAmount).toFixed(3)})`);
+            shadowGrad.addColorStop(0.4, `rgba(15, 23, 42, ${(0.09 * curlAmount).toFixed(3)})`);
+            shadowGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
+            curlCtx.fillStyle = shadowGrad;
+            curlCtx.fillRect(0, 0, CURL_W, CURL_H);
+            curlCtx.restore();
+          }
+
+          // The folded-over corner: drop shadow, paper tone, reflected page
+          // texture, and a bright crease along the fold line.
+          curlCtx.save();
+          curlCtx.shadowColor = `rgba(15, 23, 42, ${(0.26 * curlAmount).toFixed(3)})`;
+          curlCtx.shadowBlur = Math.min(34, 10 + dist * 0.08) * curlAmount;
+          curlCtx.shadowOffsetX = -n.x * 6 * curlAmount;
+          curlCtx.shadowOffsetY = 6 * curlAmount;
+          tracePoly(curlCtx, folded);
+          curlCtx.fillStyle = "#faf6ee";
+          curlCtx.fill();
+          curlCtx.shadowColor = "transparent";
+          curlCtx.clip();
+
+          const minX = Math.min(...folded.map((pt) => pt.x));
+          const maxX = Math.max(...folded.map((pt) => pt.x));
+          const minY = Math.min(...folded.map((pt) => pt.y));
+          const maxY = Math.max(...folded.map((pt) => pt.y));
+          curlCtx.fillStyle = "rgba(120, 108, 92, 0.18)";
+          for (let y = Math.floor(minY / 18) * 18; y <= maxY; y += 18) {
+            for (let x = Math.floor(minX / 18) * 18; x <= maxX; x += 18) {
+              curlCtx.fillRect(x + 1, y + 1, 1.5, 1.5);
+            }
+          }
+
+          const backLen = Math.min(180, Math.max(80, dist * 0.7));
+          const backGrad = curlCtx.createLinearGradient(
+            mid.x,
+            mid.y,
+            mid.x - n.x * backLen,
+            mid.y - n.y * backLen
+          );
+          backGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.18 * curlAmount).toFixed(3)})`);
+          backGrad.addColorStop(0.14, `rgba(255, 255, 255, ${(0.52 * curlAmount).toFixed(3)})`);
+          backGrad.addColorStop(0.32, `rgba(255, 255, 255, ${(0.08 * curlAmount).toFixed(3)})`);
+          backGrad.addColorStop(1, `rgba(15, 23, 42, ${(0.06 * curlAmount).toFixed(3)})`);
+          curlCtx.fillStyle = backGrad;
+          curlCtx.fillRect(0, 0, CURL_W, CURL_H);
+
+          tracePoly(curlCtx, folded);
+          curlCtx.strokeStyle = `rgba(15, 23, 42, ${(0.12 * curlAmount).toFixed(3)})`;
+          curlCtx.lineWidth = 1;
+          curlCtx.stroke();
+          curlCtx.restore();
+
+          // Crisp crease highlight along the fold itself.
+          curlCtx.save();
+          curlCtx.beginPath();
+          curlCtx.moveTo(inner.x, orig.y);
+          curlCtx.lineTo(orig.x, inner.y);
+          curlCtx.strokeStyle = `rgba(255, 255, 255, ${(0.5 * curlAmount).toFixed(3)})`;
+          curlCtx.lineWidth = 1.2;
+          curlCtx.stroke();
+          curlCtx.restore();
+        }
+
+        function startCurlRelease(from: number, to: number, cornerTop: boolean, duration: number, ease: (t: number) => number) {
+          cancelCurlRelease();
+          const t0 = performance.now();
+          const step = (now: number) => {
+            const t = Math.min(1, (now - t0) / duration);
+            const p = from + (to - from) * ease(t);
+            drawCurl(p, cornerTop, false);
+            if (t < 1) curlReleaseRaf = requestAnimationFrame(step);
+            else {
+              curlReleaseRaf = null;
+              clearCurl();
+            }
+          };
+          curlReleaseRaf = requestAnimationFrame(step);
+        }
+
         // Torn edges are generated rather than hand-typed, so the depth
         // slider morphs the same shape instead of swapping polygons.
         function tornPolygon(depth) {
@@ -520,10 +737,6 @@
           const sheen = document.createElement("div");
           sheen.className = "crease-sheen";
           face.appendChild(sheen);
-
-          const curl = document.createElement("div");
-          curl.className = "curl-shade";
-          face.appendChild(curl);
 
           const pageNumberEl = document.createElement("div");
           pageNumberEl.className = "page-number";
@@ -657,7 +870,7 @@
             leafZHandlers.delete(el);
             syncLeafVisibility();
             const book = el.closest(".book");
-            if (book && !book.querySelector(".leaf.flipping")) book.classList.remove("is-flipping");
+            if (book && !book.querySelector(".leaf.flipping")) bookEl0.classList.remove("is-flipping");
           };
           const onEnd = (ev) => {
             if (ev.propertyName === "transform") finish();
@@ -672,6 +885,8 @@
           const clamped = Math.max(0, Math.min(totalLeaves, nextCount));
           const prev = state.flippedCount;
           state.flippedCount = clamped;
+          cancelCurlRelease();
+          clearCurl();
 
           let hasFlipping = false;
           leafEls.forEach((el, idx) => {
@@ -718,23 +933,27 @@
           // Start at the exact end state to avoid an initial jump.
           const startProgress = dir === "next" ? 0 : 1;
 
-          const curlShades = [...el.querySelectorAll(".curl-shade")];
-          el.style.setProperty("--curl", "0");
-          curlShades.forEach((shade) => (shade.style.opacity = "0"));
+          const bookEl0 = elementId("book");
+          const bm = getComputedStyle(bookEl0).transform;
+          if (curlCanvas) curlCanvas.style.transform = bm && bm !== "none" ? bm : "none";
+          clearCurl();
+
+          const bookEl = bookEl0.getBoundingClientRect();
+          const relY = bookEl.height > 0 ? (e.clientY - bookEl.top) / bookEl.height : 0.5;
+          const cornerTop = relY < 0.5;
 
           dragFlip = {
             leafIndex,
             el,
             dir,
             isHardcover,
-            curlShades,
+            cornerTop,
             startX: e.clientX,
             startY: e.clientY,
             lastX: e.clientX,
             lastY: e.clientY,
             startT: performance.now(),
             lastT: performance.now(),
-            lastBend: 0,
             velocity: 0
           };
 
@@ -742,8 +961,7 @@
           renderProgress = startProgress;
           el.classList.add("flipping", "no-transition");
           el.style.zIndex = 260;
-          const book = elementId("book");
-          book.classList.add("is-flipping");
+          bookEl0.classList.add("is-flipping");
 
           const onMove = (ev) => {
             if (!dragFlip) return;
@@ -767,9 +985,9 @@
             cancelAnimationFrame(rafId);
             rafId = null;
 
-            const { leafIndex: idx, el: targetEl, dir: d, velocity, lastX, lastY, startX, startY, startT, lastBend } = dragFlip;
+            const { leafIndex: idx, el: targetEl, dir: d, velocity, lastX, lastY, startX, startY, startT, cornerTop, isHardcover } = dragFlip;
             dragFlip = null;
-            book.classList.remove("is-dragging");
+            bookEl0.classList.remove("is-dragging");
             const isTap = ev?.type !== "pointercancel"
               && Math.abs(lastX - startX) < 6
               && Math.abs(lastY - startY) < 6
@@ -779,12 +997,13 @@
               const leaf = getLeaves()[idx];
               const page = idx < state.flippedCount ? leaf?.back : leaf?.front;
               if (page) {
+                clearCurl();
                 targetEl.style.zIndex = String(idx < state.flippedCount ? 10 + idx : 100 - idx);
                 targetEl.style.transform = idx < state.flippedCount
                   ? "rotateY(-180deg) skewY(0deg) scaleX(1)"
                   : "rotateY(0deg) skewY(0deg) scaleX(1)";
                 targetEl.classList.remove("no-transition", "flipping");
-                book.classList.remove("is-flipping");
+                bookEl0.classList.remove("is-flipping");
                 return;
               }
             }
@@ -798,12 +1017,7 @@
             if (isSpringBack) targetEl.classList.add("spring-back");
             else targetEl.classList.remove("spring-back");
             targetEl.classList.remove("no-transition");
-            const bend = isSpringBack ? lastBend : 0;
-            targetEl.style.setProperty("--curl", String(bend));
-            targetEl.querySelectorAll(".curl-shade").forEach((s) => {
-              s.style.opacity = String(Math.min(0.9, bend * 0.9));
-            });
-
+            
             state.flippedCount = nextCount;
             const targetZ = nextCount > idx ? 10 + idx : 100 - idx;
             holdLeafZUntilDone(targetEl, targetZ);
@@ -812,6 +1026,9 @@
             const final = nextCount > idx ? "rotateY(-180deg) skewY(0deg) scaleX(1)" : "rotateY(0deg) skewY(0deg) scaleX(1)";
             targetEl.style.transform = final;
             targetEl.querySelectorAll(".crease-sheen").forEach((s) => (s.style.opacity = "0"));
+            cancelCurlRelease();
+            if (isHardcover) clearCurl();
+            else startCurlRelease(renderProgress, isSpringBack ? 0 : 1, cornerTop, isSpringBack ? 560 : 720, isSpringBack ? EASE_SPRING : EASE_FLIP);
 
             renderDock();
             syncFlipZones();
@@ -836,13 +1053,7 @@
           renderProgress += (targetProgress - renderProgress) * 0.24;
           const deg = -180 * renderProgress;
           const bend = dragFlip.isHardcover ? 0 : Math.sin(renderProgress * Math.PI);
-          if (dragFlip.lastBend !== bend) {
-            dragFlip.lastBend = bend;
-            dragFlip.el.style.setProperty("--curl", String(bend));
-          }
-          dragFlip.el.querySelectorAll(".curl-shade").forEach((s) => {
-            s.style.opacity = String(Math.min(0.9, bend * 0.9));
-          });
+          drawCurl(renderProgress, dragFlip.cornerTop, dragFlip.isHardcover);
           const skewY = bend * (dragFlip.dir === "next" ? -3.2 : 3.2);
           const scaleX = 1 - bend * 0.03;
 
@@ -1290,6 +1501,7 @@
         elementId("prevPillBtn").onclick = () => flipTo(state.flippedCount - 1);
         elementId("nextPillBtn").onclick = () => flipTo(state.flippedCount + 1);
         renderBook();
+        initCurlCanvas();
 
         async function loadApiPages() {
           try {
@@ -1352,6 +1564,7 @@
           <div id="leavesContainer"></div>
           <div class="book-shadow"></div>
         </div>
+        <canvas id="curlCanvas" class="curl-canvas" width="820" height="540" aria-hidden="true"></canvas>
       </div>
     </main>
 
