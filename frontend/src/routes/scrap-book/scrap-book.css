@@ -152,7 +152,13 @@
     .leaf.spring-back { will-change: transform; }
 
     .leaf.no-transition { transition: none !important; }
-    .leaf.spring-back { transition: transform 0.56s var(--spring-ease); }
+    .leaf.spring-back { transition: transform 0.56s var(--spring-ease), --curl 0.56s var(--spring-ease); }
+
+    @property --curl {
+      syntax: "<number>";
+      inherits: true;
+      initial-value: 0;
+    }
 
     /* While a leaf flips, only that leaf animates; block stray pointer hits. */
     .book.is-flipping .leaf:not(.flipping) { transition: none; }
@@ -403,6 +409,24 @@
       background: linear-gradient(90deg, rgba(0,0,0,0.22), rgba(255,255,255,0.28) 45%, rgba(0,0,0,0.12));
       transition: opacity 0.12s linear;
       z-index: 30;
+    }
+
+    /* Page curl: soft shadow grows on the free edge while a page lifts. */
+    .curl-shade {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      box-shadow: inset calc(var(--curl, 0) * 28px) 0 22px calc(var(--curl, 0) * -18px) rgba(15, 23, 42, 0.5);
+      z-index: 29;
+    }
+
+    .leaf.flipping .curl-shade {
+      transition: none;
+    }
+
+    .leaf.spring-back .curl-shade {
+      transition: opacity 0.56s var(--spring-ease);
     }
 
     .page-number {

@@ -521,6 +521,10 @@
           sheen.className = "crease-sheen";
           face.appendChild(sheen);
 
+          const curl = document.createElement("div");
+          curl.className = "curl-shade";
+          face.appendChild(curl);
+
           const pageNumberEl = document.createElement("div");
           pageNumberEl.className = "page-number";
           pageNumberEl.textContent = String(getPageDisplayNumber(page));
@@ -714,17 +718,23 @@
           // Start at the exact end state to avoid an initial jump.
           const startProgress = dir === "next" ? 0 : 1;
 
+          const curlShades = [...el.querySelectorAll(".curl-shade")];
+          el.style.setProperty("--curl", "0");
+          curlShades.forEach((shade) => (shade.style.opacity = "0"));
+
           dragFlip = {
             leafIndex,
             el,
             dir,
             isHardcover,
+            curlShades,
             startX: e.clientX,
             startY: e.clientY,
             lastX: e.clientX,
             lastY: e.clientY,
             startT: performance.now(),
             lastT: performance.now(),
+            lastBend: 0,
             velocity: 0
           };
 
@@ -757,7 +767,7 @@
             cancelAnimationFrame(rafId);
             rafId = null;
 
-            const { leafIndex: idx, el: targetEl, dir: d, velocity, lastX, lastY, startX, startY, startT } = dragFlip;
+            const { leafIndex: idx, el: targetEl, dir: d, velocity, lastX, lastY, startX, startY, startT, lastBend } = dragFlip;
             dragFlip = null;
             book.classList.remove("is-dragging");
             const isTap = ev?.type !== "pointercancel"
@@ -788,6 +798,11 @@
             if (isSpringBack) targetEl.classList.add("spring-back");
             else targetEl.classList.remove("spring-back");
             targetEl.classList.remove("no-transition");
+            const bend = isSpringBack ? lastBend : 0;
+            targetEl.style.setProperty("--curl", String(bend));
+            targetEl.querySelectorAll(".curl-shade").forEach((s) => {
+              s.style.opacity = String(Math.min(0.9, bend * 0.9));
+            });
 
             state.flippedCount = nextCount;
             const targetZ = nextCount > idx ? 10 + idx : 100 - idx;
@@ -821,6 +836,13 @@
           renderProgress += (targetProgress - renderProgress) * 0.24;
           const deg = -180 * renderProgress;
           const bend = dragFlip.isHardcover ? 0 : Math.sin(renderProgress * Math.PI);
+          if (dragFlip.lastBend !== bend) {
+            dragFlip.lastBend = bend;
+            dragFlip.el.style.setProperty("--curl", String(bend));
+          }
+          dragFlip.el.querySelectorAll(".curl-shade").forEach((s) => {
+            s.style.opacity = String(Math.min(0.9, bend * 0.9));
+          });
           const skewY = bend * (dragFlip.dir === "next" ? -3.2 : 3.2);
           const scaleX = 1 - bend * 0.03;
 
