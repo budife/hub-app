@@ -932,6 +932,7 @@
           };
         }
         const EASE_FLIP = cubicBezier(0.22, 0.85, 0.32, 1);
+        const EASE_SLOW = cubicBezier(0.35, 0.02, 0.12, 1);
         const EASE_SPRING = cubicBezier(0.34, 1.38, 0.42, 1);
 
         function drawPeelFrame(spec: any, corner: { x: number; y: number }, rawQ: { x: number; y: number }) {
@@ -1243,11 +1244,11 @@
           });
         }
 
-        function showPeelPointer(clientX: number, clientY: number) {
+        function showPeelPointer(clientX: number, clientY: number, label = "Geser balik untuk melepas") {
           if (!peelPointerEl) {
             const el = document.createElement("div");
             el.className = "peel-pointer";
-            el.innerHTML = `<span class="peel-pointer-dot"></span><span class="peel-pointer-label">Geser balik untuk melepas</span>`;
+            el.innerHTML = `<span class="peel-pointer-dot"></span><span class="peel-pointer-label">${label}</span>`;
             document.body.appendChild(el);
             peelPointerEl = el;
           }
@@ -1335,7 +1336,7 @@
             const spec = makePeelSpec(dir, leafIndex, leaves.length);
             applyFlipCount(clamped);
             if (spec) {
-              startPeelAnimation(spec, spec.autoCorner, 0, 1, 760, EASE_FLIP, () => {
+              startPeelAnimation(spec, spec.autoCorner, 0, 1, 950, EASE_SLOW, () => {
                 clearCurl();
                 prewarmPeelFaces();
               });
@@ -1383,7 +1384,16 @@
             ? bookEl0.querySelector(".spread-page.right")
             : bookEl0.querySelector(".spread-page.left");
           const targetEl = targetPageEl?.querySelector(".face") || null;
+          let smoothQ = { x: lastQ.x, y: lastQ.y };
+          let smoothAt = performance.now();
 
+          try {
+            targetPageEl?.setPointerCapture?.(e.pointerId);
+          } catch {
+            // Pointer capture is an enhancement; window listeners still work.
+          }
+
+          bookEl0.classList.add("is-grabbing");
           dragFlip = { dir, leafIndex, targetEl, cornerTop, isHardcover: leaf.isHardcover, spec, active: false };
 
           const armPeel = () => {
@@ -1391,7 +1401,7 @@
             armed = true;
             dragFlip.active = true;
             clearCurl();
-            queuePeelDraw(spec, corner, lastQ);
+            queuePeelDraw(spec, corner, smoothQ);
           };
 
           const onMove = (ev: PointerEvent) => {
@@ -1401,13 +1411,19 @@
             lastClientY = ev.clientY;
             lastQ = toSpread(ev.clientX, ev.clientY);
             dragDistance = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+            const now = performance.now();
+            const dt = Math.max(8, now - smoothAt);
+            smoothAt = now;
+            const blend = 1 - Math.exp(-dt / 18);
+            smoothQ.x += (lastQ.x - smoothQ.x) * blend;
+            smoothQ.y += (lastQ.y - smoothQ.y) * blend;
             if (!armed && dragDistance >= 4) {
               armed = true;
               dragFlip.active = true;
               clearCurl();
-              queuePeelDraw(spec, corner, lastQ);
+              queuePeelDraw(spec, corner, smoothQ);
             } else if (armed) {
-              queuePeelDraw(spec, corner, lastQ);
+              queuePeelDraw(spec, corner, smoothQ);
             }
             showPeelPointer(ev.clientX, ev.clientY);
           };
@@ -1422,6 +1438,7 @@
             window.removeEventListener("pointercancel", onUp);
             dragFlip = null;
             hidePeelPointer();
+            bookEl0.classList.remove("is-grabbing");
           };
 
           const commitDrag = (ev: PointerEvent) => {
@@ -1435,14 +1452,14 @@
               const nextCount = dir === "next" ? leafIndex + 1 : leafIndex;
               applyFlipCount(nextCount, { keepCurl: true });
               const current = peelScalar(corner, clampedQ, spec.autoQEnd);
-              startPeelAnimation(spec, corner, current, 1, 620, EASE_FLIP, () => {
+              startPeelAnimation(spec, corner, current, 1, 850, EASE_SLOW, () => {
                 clearCurl();
                 prewarmPeelFaces();
               });
             } else {
               const current = peelScalar(corner, clampedQ, spec.autoQEnd);
               if (armed && current > 0.002) {
-                startPeelAnimation(spec, corner, current, 0, 520, EASE_SPRING, () => clearCurl());
+                startPeelAnimation(spec, corner, current, 0, 600, EASE_SPRING, () => clearCurl());
               } else {
                 cancelPeelAnimation();
                 clearCurl();
@@ -1469,8 +1486,8 @@
           holdTimer = setTimeout(() => {
             holdTimer = null;
             if (!dragFlip) return;
-            armPeel();
-            showPeelPointer(lastClientX, lastClientY);
+            if (dragDistance >= 4) armPeel();
+            showPeelPointer(lastClientX, lastClientY, dragDistance >= 4 ? "Geser balik untuk melepas" : "Tahan kertas");
           }, 110);
         }
 

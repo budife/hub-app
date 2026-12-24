@@ -62,36 +62,33 @@
       top: 50%;
       transform-origin: center center;
       will-change: transform;
-      transition: transform 0.25s var(--flip-ease);
+      transition: none;
     }
 
     .book {
       position: relative;
       width: calc(var(--page-w) * 2);
       height: var(--page-h);
-      transition: transform 0.72s var(--flip-ease);
+      transition: none;
     }
 
     .book.is-dragging { transition: none; }
 
-    .book.is-closed {
-      transform: translateX(-25%);
-    }
+    /*
+      Closed/finished states centre the single visible page instead of sliding
+      the whole book. Sliding the book moves every face, including pages that
+      are not being flipped.
+    */
+    .book.is-closed { transform: none; }
+    .book.is-finished { transform: none; }
+    .book.is-closed .spread-page.right { transform: translateX(-50%); }
+    .book.is-finished .spread-page.left { transform: translateX(50%); }
 
-    .book.is-finished {
-      transform: translateX(25%);
-    }
+    .spread-page { transition: none; }
 
     @media (max-width: 700px) and (orientation: portrait) {
-      .book.is-closed {
-        transform-origin: 75% 50%;
-        transform: translateX(-25%) scale(1.5);
-      }
-
-      .book.is-finished {
-        transform-origin: 25% 50%;
-        transform: translateX(25%) scale(1.5);
-      }
+      .book.is-closed .spread-page.right { transform: translateX(-50%); }
+      .book.is-finished .spread-page.left { transform: translateX(50%); }
     }
 
     .book-shadow {
@@ -395,7 +392,12 @@
       top: 0;
       width: var(--page-w);
       height: var(--page-h);
+      cursor: grab;
+      touch-action: none;
     }
+
+    .book.is-grabbing,
+    .book.is-grabbing .spread-page { cursor: grabbing; }
 
     .spread-page.left { left: 0; }
     .spread-page.right { left: var(--page-w); }
@@ -419,23 +421,8 @@
     .spread-page .face.hardcover { padding: 36px; }
 
     .curl-canvas {
-      transform-origin: 50% 50%;
-      transition: transform 0.72s var(--flip-ease);
-    }
-
-    #book.is-closed + #curlCanvas { transform: translateX(-25%); }
-    #book.is-finished + #curlCanvas { transform: translateX(25%); }
-
-    @media (max-width: 700px) and (orientation: portrait) {
-      #book.is-closed + #curlCanvas {
-        transform-origin: 75% 50%;
-        transform: translateX(-25%) scale(1.5);
-      }
-
-      #book.is-finished + #curlCanvas {
-        transform-origin: 25% 50%;
-        transform: translateX(25%) scale(1.5);
-      }
+      transform-origin: 0 0;
+      transition: none;
     }
 
     .peel-pointer {
