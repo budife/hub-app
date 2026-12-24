@@ -265,6 +265,7 @@
             if (e.button !== undefined && e.button !== 0) return;
             const target = e.target as Element | null;
             if (target && target.closest && target.closest("button,.page-action,.add-page-slot,input,textarea,[contenteditable]")) return;
+            if (leaf.isHardcover) return; // cover/endpaper tetap flat; klik tetap membuka
             startFlipDrag(e, dir, leafIdx);
           });
           return wrap;
