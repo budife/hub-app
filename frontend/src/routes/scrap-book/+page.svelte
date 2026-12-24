@@ -2,6 +2,7 @@
   // @ts-nocheck - vanilla book port mirrors the standalone HTML implementation.
   import { onDestroy, onMount } from 'svelte';
   import { hubScrapbook } from '../../lib/api';
+  import { renderPageCurl, clampFoldToSpineAnchors } from '#lib/scrapbook/pageCurlCanvas';
   import './scrap-book.css';
 
   type Cutout = 'polaroid' | 'stamp' | 'zigzag' | 'torn';
@@ -930,302 +931,34 @@
         const EASE_FLIP = cubicBezier(0.22, 0.85, 0.32, 1);
         const EASE_SPRING = cubicBezier(0.34, 1.38, 0.42, 1);
 
-        function tracePoly(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[]) {
-          if (!pts.length) return;
-          ctx.beginPath();
-          ctx.moveTo(pts[0].x, pts[0].y);
-          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-          ctx.closePath();
-        }
-
-        // Sutherland-Hodgman clip against the fold half-plane:
-        // signed distance = (P - mid) . n. keepPositive=true keeps the peeled
-        // (grabbed-corner) side, false keeps the flat side.
-        function sutherlandHodgmanClip(
-          poly: { x: number; y: number }[],
-          mid: { x: number; y: number },
-          n: { x: number; y: number },
-          keepPositive: boolean
-        ): { x: number; y: number }[] {
-          const out: { x: number; y: number }[] = [];
-          if (!poly.length) return out;
-          const side = (p: { x: number; y: number }) => (p.x - mid.x) * n.x + (p.y - mid.y) * n.y;
-          const eps = 1e-7;
-          for (let i = 0; i < poly.length; i++) {
-            const A = poly[i];
-            const B = poly[(i + 1) % poly.length];
-            const da = side(A), db = side(B);
-            const inA = keepPositive ? da >= -eps : da <= eps;
-            const inB = keepPositive ? db >= -eps : db <= eps;
-            if (inA) out.push(A);
-            if (inA !== inB) {
-              const t = da / (da - db);
-              out.push({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t });
-            }
-          }
-          return out;
-        }
-
-        function linePolyIntersection(
-          mid: { x: number; y: number },
-          n: { x: number; y: number },
-          poly: { x: number; y: number }[]
-        ): { x: number; y: number }[] {
-          const d = { x: -n.y, y: n.x };
-          const cross = (a: { x: number; y: number }, b: { x: number; y: number }) => a.x * b.y - a.y * b.x;
-          const hits: { x: number; y: number; t: number }[] = [];
-          for (let i = 0; i < poly.length; i++) {
-            const A = poly[i];
-            const B = poly[(i + 1) % poly.length];
-            const e = { x: B.x - A.x, y: B.y - A.y };
-            const den = cross(d, e);
-            if (Math.abs(den) < 1e-9) continue;
-            const rel = { x: A.x - mid.x, y: A.y - mid.y };
-            const t = cross(rel, e) / den;
-            const s = cross(rel, d) / cross(e, d);
-            if (s < -1e-6 || s > 1 + 1e-6) continue;
-            hits.push({ x: mid.x + t * d.x, y: mid.y + t * d.y, t });
-          }
-          const uniq = hits.filter((p, i) => !hits.some((q, j) => j < i && Math.hypot(p.x - q.x, p.y - q.y) < 1e-4));
-          if (uniq.length < 2) return uniq.map(({ x, y }) => ({ x, y }));
-          let a = uniq[0], b = uniq[0];
-          for (const p of uniq) {
-            if (p.t < a.t) a = p;
-            if (p.t > b.t) b = p;
-          }
-          return [a, b].map(({ x, y }) => ({ x, y }));
-        }
-
-
-
-        function reflectPoint(p: { x: number; y: number }, mid: { x: number; y: number }, n: { x: number; y: number }) {
-          const d = (p.x - mid.x) * n.x + (p.y - mid.y) * n.y;
-          return { x: p.x - 2 * d * n.x, y: p.y - 2 * d * n.y };
-        }
-
-        // Perpendicular bisector between the grabbed corner C and pointer Q.
-        // n is a unit normal pointing from the fold line toward C.
-        function perpendicularBisector(C: { x: number; y: number }, Q: { x: number; y: number }) {
-          const dx = C.x - Q.x, dy = C.y - Q.y;
-          const dist = Math.hypot(dx, dy);
-          const mid = { x: (C.x + Q.x) / 2, y: (C.y + Q.y) / 2 };
-          if (dist < 1e-4) return { mid, n: { x: 0, y: 0 }, dist: 0 };
-          return { mid, n: { x: dx / dist, y: dy / dist }, dist };
-        }
-
-        // Both spine anchor endpoints (SPINE_X, 0) and (SPINE_X, H) must stay
-        // outside the peeled half-plane, otherwise the fold would cross the
-        // spine. If the pointer violates that, scale Q back toward C until the
-        // fold passes exactly through the spine anchor.
-        function clampToSpineAnchors(C: { x: number; y: number }, Q: { x: number; y: number }) {
-          const q = {
-            x: Math.max(0, Math.min(SPREAD_W, Q.x)),
-            y: Math.max(0, Math.min(SPREAD_H, Q.y))
-          };
-          const violates = (P: { x: number; y: number }) => {
-            const { mid, n, dist } = perpendicularBisector(C, P);
-            if (dist < 1e-4) return true;
-            const dTop = (SPINE_X - mid.x) * n.x + (0 - mid.y) * n.y;
-            const dBottom = (SPINE_X - mid.x) * n.x + (SPREAD_H - mid.y) * n.y;
-            return dTop > 1e-3 || dBottom > 1e-3;
-          };
-          if (!violates(q)) return q;
-          let lo = 0, hi = 1;
-          for (let i = 0; i < 26; i++) {
-            const t = (lo + hi) / 2;
-            const P = { x: C.x + (q.x - C.x) * t, y: C.y + (q.y - C.y) * t };
-            if (violates(P)) hi = t; else lo = t;
-          }
-          return { x: C.x + (q.x - C.x) * lo, y: C.y + (q.y - C.y) * lo };
-        }
-
-        // Pure orthogonal reflection across the fold line: M = I - 2 n n^T.
-        // det(M) = -1, zero zoom/skew (used to render the folded underside).
-        function reflectionMatrix(mid: { x: number; y: number }, n: { x: number; y: number }) {
-          const a = 1 - 2 * n.x * n.x;
-          const c = -2 * n.x * n.y;
-          const b = c;
-          const d = 1 - 2 * n.y * n.y;
-          return {
-            a, b, c, d,
-            e: mid.x - a * mid.x - c * mid.y,
-            f: mid.y - b * mid.x - d * mid.y
-          };
-        }
-
         function drawPeelFrame(spec: any, corner: { x: number; y: number }, rawQ: { x: number; y: number }) {
           if (!curlCtx || !curlCanvas || !spec) return;
-          const ctx = curlCtx;
-          clearCurl();
-          const Q = clampToSpineAnchors(corner, rawQ);
-          const { mid, n, dist } = perpendicularBisector(corner, Q);
-          const rect = spec.activeRect;
-
-          // Underlying spread faces (revealed beneath the peeled corner).
-          const fillBackdrop = (x: number) => {
-            ctx.fillStyle = "#e9e5de";
-            ctx.fillRect(x, 0, PAGE_W, PAGE_H);
-          };
-          if (spec.underLeft) ctx.drawImage(spec.underLeft, 0, 0, PAGE_W, PAGE_H);
-          else fillBackdrop(0);
-          if (spec.underRight) ctx.drawImage(spec.underRight, PAGE_W, 0, PAGE_W, PAGE_H);
-          else fillBackdrop(PAGE_W);
-
-          if (dist < 0.75) {
-            ctx.drawImage(spec.activeCanvas, rect.x, 0, PAGE_W, PAGE_H);
-            return;
-          }
-
-          const pagePoly = [
-            { x: rect.x, y: 0 },
-            { x: rect.x + PAGE_W, y: 0 },
-            { x: rect.x + PAGE_W, y: PAGE_H },
-            { x: rect.x, y: PAGE_H }
-          ];
-          const peeled = sutherlandHodgmanClip(pagePoly, mid, n, true);
-          const flat = sutherlandHodgmanClip(pagePoly, mid, n, false);
-          const curlAmount = Math.max(0, Math.min(1, dist / 90));
-          const foldPts = linePolyIntersection(mid, n, pagePoly);
-          const folded = peeled.map((pt) => reflectPoint(pt, mid, n));
-
-
-          // Unpeeled (flat) remainder of the current page.
-          if (flat.length >= 3) {
-            ctx.save();
-            tracePoly(ctx, flat);
-            ctx.clip();
-            ctx.drawImage(spec.activeCanvas, rect.x, 0, PAGE_W, PAGE_H);
-            ctx.restore();
-          }
-
-          // Shadow that the lifted page casts onto the newly revealed page.
-          if (peeled.length >= 3) {
-            ctx.save();
-            tracePoly(ctx, peeled);
-            ctx.clip();
-            const len = Math.min(110, Math.max(24, dist * 0.5));
-            const g = ctx.createLinearGradient(mid.x, mid.y, mid.x + n.x * len, mid.y + n.y * len);
-            g.addColorStop(0, `rgba(15,23,42,${(0.30 * curlAmount).toFixed(3)})`);
-            g.addColorStop(0.38, `rgba(15,23,42,${(0.10 * curlAmount).toFixed(3)})`);
-            g.addColorStop(1, "rgba(15,23,42,0)");
-            ctx.fillStyle = g;
-            ctx.fillRect(0, 0, SPREAD_W, SPREAD_H);
-            ctx.restore();
-          }
-
-          // Isolated cast shadow of the folded flap: clipped to the spread minus
-          // the flap itself (even-odd), so it never bleeds over the flap.
-          if (folded.length >= 3 && curlAmount > 0) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(0, 0, SPREAD_W, SPREAD_H);
-            ctx.moveTo(folded[0].x, folded[0].y);
-            for (let i = 1; i < folded.length; i++) ctx.lineTo(folded[i].x, folded[i].y);
-            ctx.closePath();
-            ctx.clip("evenodd");
-            ctx.save();
-            ctx.translate(9 * curlAmount, 11 * curlAmount);
-            tracePoly(ctx, folded);
-            ctx.fillStyle = `rgba(15,23,42,${(0.20 * curlAmount).toFixed(3)})`;
-            if ("filter" in ctx) (ctx as any).filter = `blur(${(7 * curlAmount).toFixed(1)}px)`;
-            ctx.fill();
-            ctx.restore();
-            ctx.restore();
-          }
-
-          // Folded underside: clip to the reflected polygon, apply the pure
-          // reflection matrix (det = -1), draw the pre-rendered reverse face.
-          if (folded.length >= 3 && curlAmount > 0) {
-            ctx.save();
-            tracePoly(ctx, folded);
-            ctx.clip();
-
-            ctx.save();
-            ctx.globalAlpha = curlAmount;
-            const m = reflectionMatrix(mid, n);
-            ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
-            ctx.drawImage(spec.flapCanvas, rect.x, 0, rect.w, PAGE_H);
-            ctx.restore();
-
-            // Paper curl light/shadow gradient across the folded flap.
-            const len = Math.min(150, Math.max(36, dist * 0.55));
-            const sg = ctx.createLinearGradient(mid.x, mid.y, mid.x - n.x * len, mid.y - n.y * len);
-            sg.addColorStop(0, `rgba(255,255,255,${(0.34 * curlAmount).toFixed(3)})`);
-            sg.addColorStop(0.10, `rgba(255,255,255,${(0.10 * curlAmount).toFixed(3)})`);
-            sg.addColorStop(0.45, `rgba(15,23,42,${(0.05 * curlAmount).toFixed(3)})`);
-            sg.addColorStop(1, `rgba(15,23,42,${(0.14 * curlAmount).toFixed(3)})`);
-            ctx.fillStyle = sg;
-            ctx.fillRect(0, 0, SPREAD_W, SPREAD_H);
-
-            // Crisp crease: a thin light catch-light on the flap and a tight
-            // contact shadow on the flat page. This is what sells the bend.
-            // Use the fold line itself, not precomputed intersections, so a
-            // tangent/touching fold still draws the crease.
-            if (curlAmount > 0.02) {
-              const dx = -n.y;
-              const dy = n.x;
-              const far = 1000;
-              const band = Math.min(38, 12 + dist * 0.14);
-              const flapBand = ctx.createLinearGradient(
-                mid.x - n.x * band, mid.y - n.y * band,
-                mid.x + n.x * band, mid.y + n.y * band
-              );
-              flapBand.addColorStop(0, `rgba(255,255,255,${(0.34 * curlAmount).toFixed(3)})`);
-              flapBand.addColorStop(0.45, `rgba(255,255,255,${(0.08 * curlAmount).toFixed(3)})`);
-              flapBand.addColorStop(0.62, `rgba(15,23,42,${(0.06 * curlAmount).toFixed(3)})`);
-              flapBand.addColorStop(1, "rgba(15,23,42,0)");
-              ctx.save();
-              tracePoly(ctx, folded);
-              ctx.clip();
-              ctx.fillStyle = flapBand;
-              ctx.fillRect(0, 0, SPREAD_W, SPREAD_H);
-              ctx.restore();
-
-              const flatBand = ctx.createLinearGradient(
-                mid.x - n.x * band, mid.y - n.y * band,
-                mid.x + n.x * band, mid.y + n.y * band
-              );
-              flatBand.addColorStop(0, "rgba(15,23,42,0)");
-              flatBand.addColorStop(0.42, "rgba(15,23,42,0)");
-              flatBand.addColorStop(0.55, `rgba(15,23,42,${(0.18 * curlAmount).toFixed(3)})`);
-              flatBand.addColorStop(0.82, `rgba(15,23,42,${(0.05 * curlAmount).toFixed(3)})`);
-              flatBand.addColorStop(1, "rgba(15,23,42,0)");
-              ctx.save();
-              tracePoly(ctx, flat);
-              ctx.clip();
-              ctx.fillStyle = flatBand;
-              ctx.fillRect(0, 0, SPREAD_W, SPREAD_H);
-              ctx.restore();
-
-              ctx.save();
-              tracePoly(ctx, folded);
-              ctx.clip();
-              ctx.strokeStyle = `rgba(255,255,255,${(0.42 * curlAmount).toFixed(3)})`;
-              ctx.lineWidth = 2;
-              ctx.beginPath();
-              ctx.moveTo(mid.x - dx * far, mid.y - dy * far);
-              ctx.lineTo(mid.x + dx * far, mid.y + dy * far);
-              ctx.stroke();
-              ctx.restore();
-
-              ctx.save();
-              tracePoly(ctx, flat);
-              ctx.clip();
-              ctx.strokeStyle = `rgba(15,23,42,${(0.30 * curlAmount).toFixed(3)})`;
-              ctx.lineWidth = 4;
-              ctx.beginPath();
-              ctx.moveTo(mid.x - dx * far, mid.y - dy * far);
-              ctx.lineTo(mid.x + dx * far, mid.y + dy * far);
-              ctx.stroke();
-              ctx.restore();
-            }
-
-            tracePoly(ctx, folded);
-            ctx.strokeStyle = `rgba(15,23,42,${(0.16 * curlAmount).toFixed(3)})`;
-            ctx.lineWidth = 1;
-            ctx.stroke();
-            ctx.restore();
-          }
+          if (!spec.activeCanvas || !spec.flapCanvas) return;
+          renderPageCurl({
+            ctx: curlCtx,
+            width: SPREAD_W,
+            height: SPREAD_H,
+            curl: {
+              active: true,
+              dragging: true,
+              hasMoved: true,
+              animating: false,
+              dir: spec.dir === "next" ? 1 : -1,
+              cornerX: corner.x,
+              cornerY: corner.y,
+              startX: 0,
+              startY: 0,
+              grabX: rawQ.x,
+              grabY: rawQ.y,
+              targetX: rawQ.x,
+              targetY: rawQ.y,
+              completeFlip: false,
+              targetSpread: spec.leafIndex
+            },
+            underFace: spec.underCanvas ?? spec.activeCanvas,
+            currentFace: spec.activeCanvas,
+            backFace: spec.backCanvas ?? spec.flapCanvas
+          });
         }
 
         function makePeelSpec(dir: "next" | "prev", leafIndex: number, totalLeaves = getLeaves().length) {
@@ -1235,27 +968,34 @@
           const isNext = dir === "next";
           const activePage = isNext ? leaf.front : leaf.back;
           const flapFace = isNext ? leaf.back : leaf.front;
-          const underLeftLeaf = leaves[leafIndex - 1];
-          const underRightLeaf = leaves[leafIndex + 1];
-          const underLeft = underLeftLeaf
-            ? getFaceCanvas(underLeftLeaf.back, underLeftLeaf.isHardcover, leafIndex - 1, totalLeaves, "back")
+          const activeCanvas = getFaceCanvas(activePage, leaf.isHardcover, leafIndex, totalLeaves, isNext ? "front" : "back");
+          const flapCanvas = getFaceCanvas(flapFace, leaf.isHardcover, leafIndex, totalLeaves, isNext ? "back" : "front");
+          const targetState = Math.max(0, Math.min(totalLeaves - 1, leafIndex + (isNext ? 1 : -1)));
+          const targetLeft = leaves[targetState - 1];
+          const targetRight = leaves[targetState];
+          const targetLeftCanvas = targetLeft
+            ? getFaceCanvas(targetLeft.back, targetLeft.isHardcover, targetState - 1, totalLeaves, "back")
             : null;
-          const underRight = underRightLeaf
-            ? getFaceCanvas(underRightLeaf.front, underRightLeaf.isHardcover, leafIndex + 1, totalLeaves, "front")
+          const targetRightCanvas = targetRight
+            ? getFaceCanvas(targetRight.front, targetRight.isHardcover, targetState, totalLeaves, "front")
             : null;
-          const activeRect = isNext
-            ? { x: SPINE_X, y: 0, w: PAGE_W, h: PAGE_H }
-            : { x: 0, y: 0, w: PAGE_W, h: PAGE_H };
+          const underCanvas = isNext ? targetRightCanvas : targetLeftCanvas;
+          const backCanvas = isNext ? targetLeftCanvas : targetRightCanvas;
+          const blankCanvas = () => {
+            const c = document.createElement("canvas");
+            c.width = 410;
+            c.height = 540;
+            return c;
+          };
           const freeX = isNext ? SPREAD_W : 0;
           const mirrorX = isNext ? 0 : SPREAD_W;
           return {
             dir,
             leafIndex,
-            activeRect,
-            activeCanvas: getFaceCanvas(activePage, leaf.isHardcover, leafIndex, totalLeaves, isNext ? "front" : "back"),
-            flapCanvas: getFaceCanvas(flapFace, leaf.isHardcover, leafIndex, totalLeaves, isNext ? "back" : "front"),
-            underLeft,
-            underRight,
+            activeCanvas,
+            flapCanvas,
+            underCanvas: underCanvas ?? blankCanvas(),
+            backCanvas: backCanvas ?? blankCanvas(),
             frontType: activePage.type,
             autoCorner: { x: freeX, y: SPREAD_H },
             autoQEnd: { x: mirrorX, y: SPREAD_H }
@@ -1670,7 +1410,7 @@
 
           const commitDrag = (ev: PointerEvent) => {
             const Q = toSpread(ev.clientX, ev.clientY);
-            const clampedQ = clampToSpineAnchors(corner, Q);
+            const clampedQ = clampFoldToSpineAnchors(corner, Q, dir === "next" ? 1 : -1, SPREAD_W, SPREAD_H);
             const reach = dir === "next"
               ? (SPREAD_W - clampedQ.x) / SPREAD_W
               : clampedQ.x / SPREAD_W;

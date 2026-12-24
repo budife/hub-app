@@ -1,0 +1,217 @@
+export type CurlDir = 1 | -1;
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface CurlState {
+  active: boolean;
+  dragging: boolean;
+  hasMoved: boolean;
+  animating: boolean;
+  dir: CurlDir;
+  cornerX: number;
+  cornerY: number;
+  startX: number;
+  startY: number;
+  grabX: number;
+  grabY: number;
+  targetX: number;
+  targetY: number;
+  completeFlip: boolean;
+  targetSpread: number;
+}
+
+export interface RenderCurlParams {
+  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+  curl: CurlState;
+  underFace: HTMLCanvasElement;
+  currentFace: HTMLCanvasElement;
+  backFace: HTMLCanvasElement;
+}
+
+function clampToCircle(px: number, py: number, cx: number, cy: number, r: number): Point {
+  const dx = px - cx;
+  const dy = py - cy;
+  const d = Math.hypot(dx, dy);
+  if (d > r && d > 0.0001) {
+    return { x: cx + (dx / d) * r, y: cy + (dy / d) * r };
+  }
+  return { x: px, y: py };
+}
+
+function clipPolygon(poly: Point[], mid: Point, n: Point, keepPositive: boolean): Point[] {
+  const out: Point[] = [];
+  const sgn = keepPositive ? 1 : -1;
+  for (let i = 0; i < poly.length; i++) {
+    const A = poly[i];
+    const B = poly[(i + 1) % poly.length];
+    const dA = ((A.x - mid.x) * n.x + (A.y - mid.y) * n.y) * sgn;
+    const dB = ((B.x - mid.x) * n.x + (B.y - mid.y) * n.y) * sgn;
+    if (dA >= 0) out.push(A);
+    if ((dA >= 0 && dB < 0) || (dA < 0 && dB >= 0)) {
+      const t = dA / (dA - dB);
+      out.push({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t });
+    }
+  }
+  return out;
+}
+
+function reflectPoint(P: Point, mid: Point, n: Point): Point {
+  const d = (P.x - mid.x) * n.x + (P.y - mid.y) * n.y;
+  return { x: P.x - 2 * d * n.x, y: P.y - 2 * d * n.y };
+}
+
+function tracePoly(ctx: CanvasRenderingContext2D, poly: Point[]): void {
+  if (!poly.length) return;
+  ctx.beginPath();
+  ctx.moveTo(poly[0].x, poly[0].y);
+  for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+  ctx.closePath();
+}
+
+export function clampFoldToSpineAnchors(
+  orig: Point,
+  grab: Point,
+  dir: CurlDir,
+  width: number,
+  height: number
+): Point {
+  const halfW = width / 2;
+  const diagRadius = Math.hypot(halfW, height);
+  const topAnchor: Point = { x: halfW, y: 0 };
+  const botAnchor: Point = { x: halfW, y: height };
+  const rTop = Math.hypot(orig.x - topAnchor.x, orig.y - topAnchor.y);
+  const rBot = Math.hypot(orig.x - botAnchor.x, orig.y - botAnchor.y);
+
+  let clamped: Point = { x: grab.x, y: grab.y };
+  for (let i = 0; i < 3; i++) {
+    clamped = clampToCircle(clamped.x, clamped.y, topAnchor.x, topAnchor.y, Math.min(rTop, diagRadius));
+    clamped = clampToCircle(clamped.x, clamped.y, botAnchor.x, botAnchor.y, Math.min(rBot, diagRadius));
+  }
+
+  clamped.x = dir === 1 ? Math.min(orig.x, clamped.x) : Math.max(orig.x, clamped.x);
+  return clamped;
+}
+
+export function renderPageCurl({
+  ctx,
+  width: W,
+  height: H,
+  curl,
+  underFace,
+  currentFace,
+  backFace
+}: RenderCurlParams): void {
+  ctx.clearRect(0, 0, W, H);
+  if (!curl.active) return;
+
+  const dir = curl.dir;
+  const halfW = W / 2;
+  const orig: Point = { x: curl.cornerX, y: curl.cornerY };
+  const clamped = clampFoldToSpineAnchors(orig, { x: curl.grabX, y: curl.grabY }, dir, W, H);
+
+  const dist = Math.hypot(clamped.x - orig.x, clamped.y - orig.y);
+  if (dist < 1.5) return;
+
+  const curlAmount = Math.min(1, Math.max(0, dist / 90));
+  const mid: Point = { x: (orig.x + clamped.x) * 0.5, y: (orig.y + clamped.y) * 0.5 };
+  const nxRaw = orig.x - clamped.x;
+  const nyRaw = orig.y - clamped.y;
+  const nLen = Math.hypot(nxRaw, nyRaw) || 1;
+  const n: Point = { x: nxRaw / nLen, y: nyRaw / nLen };
+
+  const pagePoly: Point[] =
+    dir === 1
+      ? [{ x: halfW, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: halfW, y: H }]
+      : [{ x: 0, y: 0 }, { x: halfW, y: 0 }, { x: halfW, y: H }, { x: 0, y: H }];
+
+  const peeled = clipPolygon(pagePoly, mid, n, true);
+  const flat = clipPolygon(pagePoly, mid, n, false);
+  const folded = peeled.map((p) => reflectPoint(p, mid, n));
+
+  if (peeled.length >= 3) {
+    ctx.save();
+    tracePoly(ctx, peeled);
+    ctx.clip();
+    ctx.drawImage(underFace, 0, 0, underFace.width, underFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
+
+    const shadowGrad = ctx.createLinearGradient(
+      mid.x,
+      mid.y,
+      mid.x + n.x * Math.min(72, dist * 0.45),
+      mid.y + n.y * Math.min(72, dist * 0.45)
+    );
+    shadowGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.28 * curlAmount).toFixed(3)})`);
+    shadowGrad.addColorStop(0.4, `rgba(15, 23, 42, ${(0.09 * curlAmount).toFixed(3)})`);
+    shadowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = shadowGrad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  if (flat.length >= 3) {
+    ctx.save();
+    tracePoly(ctx, flat);
+    ctx.clip();
+    ctx.drawImage(currentFace, 0, 0, currentFace.width, currentFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
+    ctx.restore();
+  }
+
+  if (folded.length >= 3) {
+    ctx.save();
+    ctx.shadowColor = `rgba(15, 23, 42, ${(0.26 * curlAmount).toFixed(3)})`;
+    ctx.shadowBlur = Math.min(34, 10 + dist * 0.08) * curlAmount;
+    ctx.shadowOffsetX = -n.x * 6 * curlAmount;
+    ctx.shadowOffsetY = 6 * curlAmount;
+
+    tracePoly(ctx, folded);
+    ctx.fillStyle = '#faf6ee';
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+
+    const d0 = mid.x * n.x + mid.y * n.y;
+    const rA = 1 - 2 * n.x * n.x;
+    const rB = -2 * n.x * n.y;
+    const rD = 1 - 2 * n.y * n.y;
+    const rE = 2 * d0 * n.x;
+    const rF = 2 * d0 * n.y;
+
+    ctx.save();
+    ctx.globalAlpha = 0.98;
+    ctx.transform(rA, rB, rB, rD, rE, rF);
+    ctx.translate(dir === 1 ? halfW * 2 : halfW, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(backFace, 0, 0, backFace.width, backFace.height, 0, 0, halfW, H);
+    ctx.restore();
+
+    const backGrad = ctx.createLinearGradient(
+      mid.x,
+      mid.y,
+      mid.x - n.x * Math.min(180, Math.max(80, dist * 0.7)),
+      mid.y - n.y * Math.min(180, Math.max(80, dist * 0.7))
+    );
+    backGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.18 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(0.14, `rgba(255, 255, 255, ${(0.52 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(0.32, `rgba(255, 255, 255, ${(0.08 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(1, `rgba(15, 23, 42, ${(0.06 * curlAmount).toFixed(3)})`);
+    ctx.fillStyle = backGrad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    tracePoly(ctx, folded);
+    ctx.strokeStyle = `rgba(15, 23, 42, ${(0.12 * curlAmount).toFixed(3)})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
