@@ -996,42 +996,7 @@
           return [a, b].map(({ x, y }) => ({ x, y }));
         }
 
-        // Build the peeled polygon with a slightly bulged free edge, so the
-        // flap reads as a curved sheet instead of a flat triangle.
-        function curveFreeEdge(
-          poly: { x: number; y: number }[],
-          mid: { x: number; y: number },
-          n: { x: number; y: number },
-          amount: number
-        ) {
-          const onFold = (p: { x: number; y: number }) =>
-            Math.abs((p.x - mid.x) * n.x + (p.y - mid.y) * n.y) < 2.5;
-          const out: { x: number; y: number }[] = [];
-          const count = poly.length;
-          for (let i = 0; i < count; i++) {
-            const p = poly[i];
-            const q = poly[(i + 1) % count];
-            if (onFold(p) && onFold(q)) {
-              if (!out.length || Math.hypot(out[out.length - 1].x - p.x, out[out.length - 1].y - p.y) > 0.1) {
-                out.push({ ...p });
-              }
-              continue;
-            }
-            if (!out.length || Math.hypot(out[out.length - 1].x - p.x, out[out.length - 1].y - p.y) > 0.1) {
-              out.push({ ...p });
-            }
-            const steps = 5;
-            for (let s = 1; s < steps; s++) {
-              const t = s / steps;
-              const bulge = amount * 90 * Math.sin(Math.PI * t);
-              out.push({ x: p.x + (q.x - p.x) * t + n.x * bulge, y: p.y + (q.y - p.y) * t + n.y * bulge });
-            }
-            if (!onFold(q) && (!out.length || Math.hypot(out[out.length - 1].x - q.x, out[out.length - 1].y - q.y) > 0.1)) {
-              out.push({ ...q });
-            }
-          }
-          return out;
-        }
+
 
         function reflectPoint(p: { x: number; y: number }, mid: { x: number; y: number }, n: { x: number; y: number }) {
           const d = (p.x - mid.x) * n.x + (p.y - mid.y) * n.y;
@@ -1121,10 +1086,7 @@
           const flat = sutherlandHodgmanClip(pagePoly, mid, n, false);
           const curlAmount = Math.max(0, Math.min(1, dist / 90));
           const foldPts = linePolyIntersection(mid, n, pagePoly);
-          const curvedPeeled = curlAmount > 0.01
-            ? curveFreeEdge(peeled, mid, n, curlAmount)
-            : peeled;
-          const folded = curvedPeeled.map((pt) => reflectPoint(pt, mid, n));
+          const folded = peeled.map((pt) => reflectPoint(pt, mid, n));
 
 
           // Unpeeled (flat) remainder of the current page.
@@ -1137,9 +1099,9 @@
           }
 
           // Shadow that the lifted page casts onto the newly revealed page.
-          if (curvedPeeled.length >= 3) {
+          if (peeled.length >= 3) {
             ctx.save();
-            tracePoly(ctx, curvedPeeled);
+            tracePoly(ctx, peeled);
             ctx.clip();
             const len = Math.min(110, Math.max(24, dist * 0.5));
             const g = ctx.createLinearGradient(mid.x, mid.y, mid.x + n.x * len, mid.y + n.y * len);
@@ -1655,17 +1617,23 @@
           });
           const cornerTop = Math.max(48, Math.min(SPREAD_H - 48, (e.clientY - rectPx.top) / layoutScale));
           const corner = { x: dir === "next" ? SPREAD_W : 0, y: cornerTop };
+          const startX = e.clientX, startY = e.clientY;
           let lastClientX = e.clientX, lastClientY = e.clientY;
           let lastQ = toSpread(e.clientX, e.clientY);
           let armed = false;
+          let dragDistance = 0;
           let holdTimer: ReturnType<typeof setTimeout> | null = null;
-          const targetEl = bookEl0.querySelector(".face") ? (bookEl0 as HTMLElement) : null;
+          const targetPageEl = dir === "next"
+            ? bookEl0.querySelector(".spread-page.right")
+            : bookEl0.querySelector(".spread-page.left");
+          const targetEl = targetPageEl?.querySelector(".face") || null;
 
-          dragFlip = { dir, leafIndex, targetEl, cornerTop, isHardcover: leaf.isHardcover, spec };
+          dragFlip = { dir, leafIndex, targetEl, cornerTop, isHardcover: leaf.isHardcover, spec, active: false };
 
           const armPeel = () => {
-            if (armed || !dragFlip) return;
+            if (armed || !dragFlip || dragDistance < 4) return;
             armed = true;
+            dragFlip.active = true;
             clearCurl();
             drawPeelFrame(spec, corner, lastQ);
           };
@@ -1676,7 +1644,15 @@
             lastClientX = ev.clientX;
             lastClientY = ev.clientY;
             lastQ = toSpread(ev.clientX, ev.clientY);
-            if (armed) drawPeelFrame(spec, corner, lastQ);
+            dragDistance = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+            if (!armed && dragDistance >= 4) {
+              armed = true;
+              dragFlip.active = true;
+              clearCurl();
+              drawPeelFrame(spec, corner, lastQ);
+            } else if (armed) {
+              drawPeelFrame(spec, corner, lastQ);
+            }
             showPeelPointer(ev.clientX, ev.clientY);
           };
 
