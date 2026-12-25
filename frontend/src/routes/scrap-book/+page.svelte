@@ -1552,6 +1552,7 @@
           const cornerY = mode === "top-corner" ? 0 : SPREAD_H;
           const corner = { x: dir === "next" ? SPREAD_W : 0, y: cornerY };
           const startX = e.clientX, startY = e.clientY;
+          const downQ = toSpread(startX, startY);
           let lastClientX = e.clientX, lastClientY = e.clientY;
           let lastQ = toSpread(e.clientX, e.clientY);
           let armed = false;
@@ -1598,6 +1599,13 @@
             smoothQ.x += (lastQ.x - smoothQ.x) * blend;
             smoothQ.y += (lastQ.y - smoothQ.y) * blend;
             if (!armed && dragDistance >= 4) {
+              if (mode === "edge-mid") {
+                // A vertical wobble at the middle of the right page must not
+                // arm a page turn: only real movement toward the spine does.
+                const downScalar = edgeMidScalar(downQ, dir);
+                const nowScalar = edgeMidScalar(lastQ, dir);
+                if (nowScalar - downScalar < 0.08) return;
+              }
               armed = true;
               dragFlip.active = true;
               document.querySelectorAll(".flip-zone").forEach((z) => z.classList.add("flipped"));
@@ -1608,10 +1616,7 @@
               bookEl0.classList.add("is-peeling");
               queuePeelDraw(spec, corner, smoothQ);
             }
-            bookEl0.dataset.curlQ = String(smoothQ.x);
-            bookEl0.dataset.curlDrawnQ = String(peelDrawnQ);
-            bookEl0.dataset.curlDraws = String(peelDraws);
-            bookEl0.dataset.curlActive = String(dragFlip?.active);
+
             showPeelPointer(ev.clientX, ev.clientY);
           };
 
@@ -1639,7 +1644,15 @@
             const edgeMid = mode === "edge-mid";
             const current = edgeMid ? edgeMidScalar(smoothQ, dir) : peelScalar(corner, clampedQ, spec.autoQEnd);
             const target = edgeMid ? edgeMidScalar(Q, dir) : peelScalar(corner, clampedQ, spec.autoQEnd);
-            const willFlip = armed && (edgeMid ? target > 0.16 : reach > 0.16);
+            const downScalar = edgeMid ? edgeMidScalar(downQ, dir) : 0;
+            // A 100px nudge at the middle of the right page must not turn the
+            // page: require a real pull past the midpoint and away from the
+            // grab point. Corner grabs keep the smaller edge threshold.
+            const willFlip = armed && (
+              edgeMid
+                ? target > 0.5 && (target - downScalar) > 0.18 && target > current - 0.06
+                : reach > 0.16
+            );
             if (willFlip) {
               const growLift = edgeMid ? (t: number) => 96 + (SPREAD_W - 96) * t : undefined;
               startPeelAnimation(spec, corner, current, 1, 850, EASE_SLOW, (token) => {
@@ -1649,7 +1662,10 @@
             } else {
               if (armed && current > 0.002) {
                 startPeelAnimation(spec, corner, current, 0, 600, EASE_SPRING, (token) => {
-                  if (token === peelToken) clearCurl();
+                  if (token === peelToken) {
+                    clearCurl();
+                    setPeeling(false);
+                  }
                 }, mode, edgeMid ? () => 96 : undefined);
               } else {
                 cancelPeelAnimation();
