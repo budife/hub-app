@@ -257,7 +257,9 @@
           }
           wrap.appendChild(face);
           if (faceData.type === "paper") {
-            wrap.appendChild(buildPageAction(faceData.page, faceSide));
+            // Inside the face so the action travels with the curled/offscreen
+            // page instead of sticking out at the page edge.
+            face.appendChild(buildPageAction(faceData.page, faceSide));
           }
           const dir = side === "right" ? "next" : "prev";
           wrap.addEventListener("pointerdown", (e) => {
@@ -879,9 +881,10 @@
         }
 
         function curlDpr(): number {
-          // 2x is enough for the 820x540 spread; 3x makes every flip frame
-          // ~2.25x the pixels for no visible gain at this size.
-          return 2;
+          // 1.5x at an 820x540 spread: 1.78x fewer pixels than 2x, still sharp
+          // on a scaled-down spread. 3x is ~2.25x the pixels per frame for no
+          // visible gain here.
+          return 1.5;
         }
 
         function initCurlCanvas() {
@@ -960,7 +963,7 @@
               targetSpread: spec.leafIndex
             },
             underFace: spec.underCanvas ?? spec.activeCanvas,
-            currentFace: spec.activeCanvas,
+            currentFace: spec.currentCanvas ?? spec.activeCanvas,
             backFace: spec.backCanvas ?? spec.flapCanvas
           });
         }
@@ -970,21 +973,32 @@
           const leaf = leaves[leafIndex];
           if (!leaf) return null;
           const isNext = dir === "next";
-          const activePage = isNext ? leaf.front : leaf.back;
-          const flapFace = isNext ? leaf.back : leaf.front;
-          const activeCanvas = getFaceCanvas(activePage, leaf.isHardcover, leafIndex, totalLeaves, isNext ? "front" : "back");
-          const flapCanvas = getFaceCanvas(flapFace, leaf.isHardcover, leafIndex, totalLeaves, isNext ? "back" : "front");
-          const targetState = Math.max(0, Math.min(totalLeaves - 1, leafIndex + (isNext ? 1 : -1)));
-          const targetLeft = leaves[targetState - 1];
-          const targetRight = leaves[targetState];
-          const targetLeftCanvas = targetLeft
-            ? getFaceCanvas(targetLeft.back, targetLeft.isHardcover, targetState - 1, totalLeaves, "back")
-            : null;
-          const targetRightCanvas = targetRight
-            ? getFaceCanvas(targetRight.front, targetRight.isHardcover, targetState, totalLeaves, "front")
-            : null;
-          const underCanvas = isNext ? targetRightCanvas : targetLeftCanvas;
-          const backCanvas = isNext ? targetLeftCanvas : targetRightCanvas;
+          const fromSpread = leafIndex;
+          const toSpread = Math.max(0, Math.min(totalLeaves, isNext ? leafIndex + 1 : leafIndex));
+          // Faces are indexed by LEAF, not by spread state. At flippedCount k
+          // the spread shows left = leaves[k-1].back and right = leaves[k].front.
+          //   next at k: the lifting sheet is leaves[k] (front up); its back
+          //   folds onto the left, the revealed right page is leaves[k+1].front.
+          //   prev at k: the lifting sheet is leaves[k-1] (back up); its front
+          //   folds onto the right, the revealed left page is leaves[k-2].back.
+          let currentCanvas: HTMLCanvasElement | null = null; // still flat on the lifting side
+          let underCanvas: HTMLCanvasElement | null = null;   // revealed under the lifted corner
+          let backCanvas: HTMLCanvasElement | null = null;    // underside of the folded flap
+          if (isNext) {
+            currentCanvas = getFaceCanvas(leaf.front, leaf.isHardcover, leafIndex, totalLeaves, "front");
+            backCanvas = getFaceCanvas(leaf.back, leaf.isHardcover, leafIndex, totalLeaves, "back");
+            const nextLeaf = leaves[leafIndex + 1];
+            underCanvas = nextLeaf
+              ? getFaceCanvas(nextLeaf.front, nextLeaf.isHardcover, leafIndex + 1, totalLeaves, "front")
+              : null;
+          } else {
+            currentCanvas = getFaceCanvas(leaf.back, leaf.isHardcover, leafIndex, totalLeaves, "back");
+            backCanvas = getFaceCanvas(leaf.front, leaf.isHardcover, leafIndex, totalLeaves, "front");
+            const prevLeaf = leafIndex > 0 ? leaves[leafIndex - 1] : null;
+            underCanvas = prevLeaf
+              ? getFaceCanvas(prevLeaf.back, prevLeaf.isHardcover, leafIndex - 1, totalLeaves, "back")
+              : null;
+          }
           const blankCanvas = () => {
             const c = document.createElement("canvas");
             c.width = 410;
@@ -996,11 +1010,14 @@
           return {
             dir,
             leafIndex,
-            activeCanvas,
-            flapCanvas,
+            fromSpread,
+            toSpread,
+            activeCanvas: currentCanvas ?? blankCanvas(),
+            flapCanvas: backCanvas ?? blankCanvas(),
             underCanvas: underCanvas ?? blankCanvas(),
+            currentCanvas: currentCanvas ?? blankCanvas(),
             backCanvas: backCanvas ?? blankCanvas(),
-            frontType: activePage.type,
+            frontType: leaf.front.type,
             autoCorner: { x: freeX, y: SPREAD_H },
             autoQEnd: { x: mirrorX, y: SPREAD_H }
           };
@@ -1227,7 +1244,8 @@
         }
 
         let dragFlip: any = null;
-        let peelAnim: { raf: number } | null = null;
+        let peelAnim: { raf: number; token: number } | null = null;
+        let peelToken = 0;
         let peelPointerEl: HTMLDivElement | null = null;
         let peelDrawRaf = 0;
         let peelDrawQueued = false;
@@ -1244,11 +1262,11 @@
           });
         }
 
-        function showPeelPointer(clientX: number, clientY: number, label = "Geser balik untuk melepas") {
+        function showPeelPointer(clientX: number, clientY: number) {
           if (!peelPointerEl) {
             const el = document.createElement("div");
             el.className = "peel-pointer";
-            el.innerHTML = `<span class="peel-pointer-dot"></span><span class="peel-pointer-label">${label}</span>`;
+            el.innerHTML = `<span class="peel-pointer-dot"></span>`;
             document.body.appendChild(el);
             peelPointerEl = el;
           }
@@ -1265,6 +1283,7 @@
             cancelAnimationFrame(peelAnim.raf);
             peelAnim = null;
           }
+          peelToken += 1;
         }
 
         function peelScalar(corner: { x: number; y: number }, Q: { x: number; y: number }, qEnd: { x: number; y: number }) {
@@ -1280,13 +1299,14 @@
           toScalar: number,
           duration: number,
           ease: (x: number) => number,
-          onDone?: () => void
+          onDone?: (token: number) => void
         ) {
           cancelPeelAnimation();
+          const token = peelToken;
           const qEnd = spec.autoQEnd;
           const t0 = performance.now();
           const apply = (now: number) => {
-            if (!peelAnim) return;
+            if (!peelAnim || peelAnim.token !== token) return;
             const t = Math.min(1, (now - t0) / duration);
             const u = Math.max(0, Math.min(1, fromScalar + (toScalar - fromScalar) * ease(t)));
             const q = {
@@ -1299,10 +1319,10 @@
             } else {
               peelAnim = null;
               if (toScalar === 0) clearCurl();
-              onDone?.();
+              onDone?.(token);
             }
           };
-          peelAnim = { raf: 0 };
+          peelAnim = { raf: 0, token };
           peelAnim.raf = requestAnimationFrame(apply);
         }
 
@@ -1320,32 +1340,51 @@
           prewarmPeelFaces();
         }
 
+        function pulsePill(dir: "next" | "prev") {
+          const pill = elementId("pagePill") as HTMLElement | null;
+          if (!pill) return;
+          pill.dataset.dir = dir;
+          pill.classList.remove("is-turning");
+          void pill.offsetWidth;
+          pill.classList.add("is-turning");
+          setTimeout(() => pill.classList.remove("is-turning"), 450);
+        }
+
+        function commitFlipCount(nextCount: number, dir: "next" | "prev") {
+          applyFlipCount(nextCount);
+          pulsePill(dir);
+          clearCurl();
+        }
+
         function flipTo(nextCount: number) {
-          const leaves = getLeaves();
           if (state.editingPageId) {
             showToast("Selesai edit halaman dulu sebelum membalik.");
             return;
           }
           if (dragFlip) return;
-          const clamped = Math.max(0, Math.min(leaves.length, Math.round(nextCount)));
-          if (clamped === state.flippedCount) return;
+          const leaves = getLeaves();
+          const totalLeaves = leaves.length;
+          const clamped = Math.max(0, Math.min(totalLeaves, nextCount));
           const diff = clamped - state.flippedCount;
-          if (Math.abs(diff) === 1) {
-            const dir = diff > 0 ? "next" : "prev";
+          if (diff === 0) return;
+          if (Math.abs(diff) > 1) {
+            applyFlipCount(clamped);
+            return;
+          }
+          if (diff === 1) {
+            const dir: "next" | "prev" = clamped > state.flippedCount ? "next" : "prev";
             const leafIndex = dir === "next" ? state.flippedCount : state.flippedCount - 1;
-            const spec = makePeelSpec(dir, leafIndex, leaves.length);
-            applyFlipCount(clamped);
-            if (spec) {
-              startPeelAnimation(spec, spec.autoCorner, 0, 1, 950, EASE_SLOW, () => {
-                clearCurl();
-                prewarmPeelFaces();
-              });
-            } else {
+            const spec = makePeelSpec(dir, leafIndex, totalLeaves);
+            if (!spec) {
+              applyFlipCount(clamped);
               clearCurl();
+              return;
             }
-          } else {
-            applyFlipCount(clamped);
-            clearCurl();
+            // DOM and counter stay on the old spread until the curl finishes.
+            startPeelAnimation(spec, spec.autoCorner, 0, 1, 950, EASE_SLOW, (token) => {
+              if (token !== peelToken) return;
+              commitFlipCount(clamped, dir);
+            });
           }
         }
 
@@ -1420,6 +1459,7 @@
             if (!armed && dragDistance >= 4) {
               armed = true;
               dragFlip.active = true;
+              document.querySelectorAll(".flip-zone").forEach((z) => z.classList.add("flipped"));
               clearCurl();
               queuePeelDraw(spec, corner, smoothQ);
             } else if (armed) {
@@ -1439,6 +1479,7 @@
             dragFlip = null;
             hidePeelPointer();
             bookEl0.classList.remove("is-grabbing");
+            document.querySelectorAll(".flip-zone.flipped").forEach((z) => z.classList.remove("flipped"));
           };
 
           const commitDrag = (ev: PointerEvent) => {
@@ -1450,16 +1491,17 @@
             const willFlip = armed && reach > 0.16;
             if (willFlip) {
               const nextCount = dir === "next" ? leafIndex + 1 : leafIndex;
-              applyFlipCount(nextCount, { keepCurl: true });
               const current = peelScalar(corner, clampedQ, spec.autoQEnd);
-              startPeelAnimation(spec, corner, current, 1, 850, EASE_SLOW, () => {
-                clearCurl();
-                prewarmPeelFaces();
+              startPeelAnimation(spec, corner, current, 1, 850, EASE_SLOW, (token) => {
+                if (token !== peelToken) return;
+                commitFlipCount(nextCount, dir);
               });
             } else {
               const current = peelScalar(corner, clampedQ, spec.autoQEnd);
               if (armed && current > 0.002) {
-                startPeelAnimation(spec, corner, current, 0, 600, EASE_SPRING, () => clearCurl());
+                startPeelAnimation(spec, corner, current, 0, 600, EASE_SPRING, (token) => {
+                  if (token === peelToken) clearCurl();
+                });
               } else {
                 cancelPeelAnimation();
                 clearCurl();
@@ -1487,7 +1529,7 @@
             holdTimer = null;
             if (!dragFlip) return;
             if (dragDistance >= 4) armPeel();
-            showPeelPointer(lastClientX, lastClientY, dragDistance >= 4 ? "Geser balik untuk melepas" : "Tahan kertas");
+            showPeelPointer(lastClientX, lastClientY);
           }, 110);
         }
 
@@ -1912,6 +1954,21 @@
         }
         elementId("prevPillBtn").onclick = () => flipTo(state.flippedCount - 1);
         elementId("nextPillBtn").onclick = () => flipTo(state.flippedCount + 1);
+
+        const bindFlipZone = (el, dir) => {
+          if (!el) return;
+          el.addEventListener("pointerdown", (e) => {
+            if (state.editingPageId || dragFlip || peelAnim) return;
+            if (e.button !== undefined && e.button !== 0) return;
+            const leaves = getLeaves();
+            const leafIndex = dir === "next" ? state.flippedCount : state.flippedCount - 1;
+            const leaf = leaves[leafIndex];
+            if (!leaf || leaf.isHardcover) return;
+            startFlipDrag(e, dir, leafIndex);
+          });
+        };
+        bindFlipZone(elementId("flipZoneLeft"), "prev");
+        bindFlipZone(elementId("flipZoneRight"), "next");
         renderBook();
         initCurlCanvas();
 
@@ -1974,6 +2031,8 @@
         <div id="book" class="book">
           <div id="backRipple" class="back-stack-ripple"></div>
           <div id="leavesContainer"></div>
+          <div class="flip-zone left wide" id="flipZoneLeft" data-flip-dir="prev" aria-hidden="true"></div>
+          <div class="flip-zone right wide" id="flipZoneRight" data-flip-dir="next" aria-hidden="true"></div>
           <div class="book-shadow"></div>
         </div>
         <canvas id="curlCanvas" class="curl-canvas" width="820" height="540" aria-hidden="true"></canvas>
@@ -1985,6 +2044,8 @@
       <span id="pageIndicator" class="pill-page">1 / 1</span>
       <button id="nextPillBtn" class="pill-arrow" type="button" aria-label="Halaman berikutnya">→</button>
     </div>
+
+    <div id="flipHint" class="flip-hint">Geser tepi halaman untuk membuka</div>
 
     <div id="stickerPopover" class="sticker-popover">
       <button type="button" data-sticker="✈️">✈️</button>

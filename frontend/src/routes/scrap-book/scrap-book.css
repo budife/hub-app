@@ -451,14 +451,23 @@
       flex: none;
     }
 
-    .peel-pointer-label {
-      font: 600 10px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      color: #f8fafc;
-      background: rgba(15,23,42,0.78);
-      padding: 5px 8px;
-      border-radius: 999px;
+    .flip-hint {
+      position: fixed;
+      left: 50%;
+      bottom: 56px;
+      transform: translateX(-50%);
+      z-index: 900;
+      pointer-events: none;
       white-space: nowrap;
-      backface-visibility: hidden;
+      color: #1e293b;
+      background: rgba(255, 255, 255, 0.78);
+      border: 1px solid rgba(15, 23, 42, 0.1);
+      padding: 4px 9px;
+      border-radius: 999px;
+      font: 600 10px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      letter-spacing: 0.01em;
+      opacity: 0.9;
+      transition: opacity 0.15s ease;
     }
 
     .page-number {
@@ -694,14 +703,19 @@
       cursor: grab;
       touch-action: none;
     }
+    /* Hit-area lebih panjang: atas, tengah, dan bawah di tepi lipatan. */
+    .flip-zone.wide { width: 120px; }
+    .flip-zone.left.wide { left: 0; }
+    .flip-zone.right.wide { right: 0; }
+    .flip-zone.flipped { width: 100%; top: 0; bottom: 0; cursor: grab; z-index: 22; }
     .flip-zone.right { right: 0; }
     .flip-zone.left { left: 0; }
-    .flip-zone.flipped { width: 100%; top: 0; bottom: 0; cursor: grab; z-index: 22; }
     .book.edit-locked .flip-zone { display: none; }
 
     .page-pill {
       align-self: center;
       margin: 0 auto 10px;
+      transform-origin: 50% 100%;
       flex: 0 0 auto;
       display: inline-flex;
       align-items: center;
@@ -736,7 +750,8 @@
       font-size: 13px;
       line-height: 1;
       cursor: pointer;
-      transition: background 0.18s ease, opacity 0.18s ease;
+      transition: transform 0.45s cubic-bezier(0.22, 0.9, 0.3, 1), opacity 0.25s ease,
+        background 0.18s ease;
     }
 
     .page-pill .pill-arrow:hover:not(:disabled) {
@@ -753,7 +768,17 @@
       text-align: center;
       padding: 0 2px;
       color: #334155;
+      transition: transform 0.45s cubic-bezier(0.22, 0.9, 0.3, 1), opacity 0.25s ease;
     }
+
+    /* Tombol < / > ikut arah curl: pill berputar ke arah halaman yang dibalik. */
+    .page-pill.is-turning[data-dir="next"] .pill-arrow:first-child { opacity: 0.28; }
+    .page-pill.is-turning[data-dir="next"] .pill-page { transform: translateX(-8px) scale(0.94); }
+    .page-pill.is-turning[data-dir="next"] .pill-arrow:last-child { transform: translateX(2px) scale(1.04); }
+
+    .page-pill.is-turning[data-dir="prev"] .pill-page { transform: translateX(8px) scale(0.94); }
+    .page-pill.is-turning[data-dir="prev"] .pill-arrow:first-child { transform: translateX(-2px) scale(1.04); }
+    .page-pill.is-turning[data-dir="prev"] .pill-arrow:last-child { opacity: 0.28; }
 
     .dock-wrap {
       position: fixed;

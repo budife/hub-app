@@ -194,10 +194,12 @@ export function renderPageCurl({
 
   if (folded.length >= 3) {
     ctx.save();
-    ctx.shadowColor = `rgba(15, 23, 42, ${(0.26 * curlAmount).toFixed(3)})`;
-    ctx.shadowBlur = Math.min(34, 10 + dist * 0.08) * curlAmount;
-    ctx.shadowOffsetX = -n.x * 6 * curlAmount;
-    ctx.shadowOffsetY = 6 * curlAmount;
+    // Canvas shadow blur is the most expensive per-frame op (it rasterizes a
+    // blurred copy of the flap every frame). Keep it short and faint.
+    ctx.shadowColor = `rgba(15, 23, 42, ${(0.18 * curlAmount).toFixed(3)})`;
+    ctx.shadowBlur = Math.min(8, 4 + dist * 0.025) * curlAmount;
+    ctx.shadowOffsetX = -n.x * 5 * curlAmount;
+    ctx.shadowOffsetY = 5 * curlAmount;
 
     tracePoly(ctx, folded);
     ctx.fillStyle = '#faf6ee';
