@@ -2,7 +2,7 @@
   // @ts-nocheck - vanilla book port mirrors the standalone HTML implementation.
   import { onDestroy, onMount } from 'svelte';
   import { hubScrapbook } from '../../lib/api';
-  import { renderPageCurl, clampFoldToSpineAnchors } from '#lib/scrapbook/pageCurlCanvas';
+  import { renderPageCurl, clampFoldToSpineAnchors, CURL_PAD } from '#lib/scrapbook/pageCurlCanvas';
   import './scrap-book.css';
 
   type Cutout = 'polaroid' | 'stamp' | 'zigzag' | 'torn';
@@ -891,8 +891,8 @@
           curlCanvas = document.getElementById("curlCanvas") as HTMLCanvasElement | null;
           if (!curlCanvas) return;
           curlDprVal = curlDpr();
-          curlCanvas.width = Math.round(SPREAD_W * curlDprVal);
-          curlCanvas.height = Math.round(SPREAD_H * curlDprVal);
+          curlCanvas.width = Math.round((SPREAD_W + CURL_PAD * 2) * curlDprVal);
+          curlCanvas.height = Math.round((SPREAD_H + CURL_PAD * 2) * curlDprVal);
           curlCtx = curlCanvas.getContext("2d");
           if (curlCtx) curlCtx.setTransform(curlDprVal, 0, 0, curlDprVal, 0, 0);
           syncCurlCanvasTransform();
@@ -2035,7 +2035,7 @@
           <div class="flip-zone right wide" id="flipZoneRight" data-flip-dir="next" aria-hidden="true"></div>
           <div class="book-shadow"></div>
         </div>
-        <canvas id="curlCanvas" class="curl-canvas" width="820" height="540" aria-hidden="true"></canvas>
+        <canvas id="curlCanvas" class="curl-canvas" width="980" height="700" aria-hidden="true"></canvas>
       </div>
     </main>
 

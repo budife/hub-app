@@ -1,5 +1,10 @@
 export type CurlDir = 1 | -1;
 
+// Bleed around the 820x540 spread so a lifted flap (and its shadow) can draw
+// past the book's top/bottom/left/right edges without being clipped by the
+// canvas bitmap bounds.
+export const CURL_PAD = 80;
+
 export interface Point {
   x: number;
   y: number;
@@ -136,8 +141,12 @@ export function renderPageCurl({
   currentFace,
   backFace
 }: RenderCurlParams): void {
-  ctx.clearRect(0, 0, W, H);
+  const PAD = CURL_PAD;
+  ctx.clearRect(0, 0, W + PAD * 2, H + PAD * 2);
   if (!curl.active) return;
+
+  ctx.save();
+  ctx.translate(PAD, PAD);
 
   const dir = curl.dir;
   const halfW = W / 2;
@@ -145,7 +154,10 @@ export function renderPageCurl({
   const clamped = clampFoldToSpineAnchors(orig, { x: curl.grabX, y: curl.grabY }, dir, W, H);
 
   const dist = Math.hypot(clamped.x - orig.x, clamped.y - orig.y);
-  if (dist < 1.5) return;
+  if (dist < 1.5) {
+    ctx.restore();
+    return;
+  }
 
   const curlAmount = Math.min(1, Math.max(0, dist / 90));
   const mid: Point = { x: (orig.x + clamped.x) * 0.5, y: (orig.y + clamped.y) * 0.5 };
@@ -246,6 +258,11 @@ export function renderPageCurl({
     ctx.lineWidth = 1;
     ctx.stroke();
 
+    // The crease guide is 2000px long; clip it to the spread so the bleed
+    // margin added for the lifted flap never shows a stray line past the book.
+    ctx.save();
+    tracePoly(ctx, pagePoly);
+    ctx.clip();
     const creaseX = -n.y;
     const creaseY = n.x;
     ctx.beginPath();
@@ -255,5 +272,8 @@ export function renderPageCurl({
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.restore();
+    ctx.restore();
   }
+
+  ctx.restore();
 }

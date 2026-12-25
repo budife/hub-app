@@ -53,7 +53,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      overflow: hidden;
+      overflow: visible;
     }
 
     .book-scaler {
@@ -63,6 +63,7 @@
       transform-origin: center center;
       will-change: transform;
       transition: none;
+      overflow: visible;
     }
 
     .book {
@@ -374,13 +375,15 @@
       z-index: 30;
     }
 
-    /* Page curl is drawn on a 2D canvas above the spread. */
+    /* Page curl is drawn on a 2D canvas above the spread. The canvas carries an
+       80px bleed on every side (matching CURL_PAD) so a lifted flap and its
+       shadow can extend past the book edges without being clipped. */
     .curl-canvas {
       position: absolute;
-      top: 0;
-      left: 0;
-      width: calc(var(--page-w) * 2);
-      height: var(--page-h);
+      top: -80px;
+      left: -80px;
+      width: calc(var(--page-w) * 2 + 160px);
+      height: calc(var(--page-h) + 160px);
       pointer-events: none;
       z-index: 400;
       transform-origin: 0 0;
