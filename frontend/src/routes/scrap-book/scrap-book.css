@@ -526,6 +526,15 @@
       background: rgba(255, 255, 255, 0.92);
     }
 
+    /* While a sheet is curling, the DOM controls must not sit on top of the
+       flap or get mirrored by the canvas transform. They come back with the
+       rebuilt spread in applyFlipCount(). */
+    .book.is-peeling .page-edit,
+    .book.is-peeling .page-done {
+      opacity: 0;
+      pointer-events: none;
+    }
+
     .page-done {
       background: var(--accent-emerald);
       color: #fff;

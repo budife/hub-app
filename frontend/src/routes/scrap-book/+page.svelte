@@ -784,7 +784,31 @@
           return c;
         }
 
-        function drawPaperFace(ctx: CanvasRenderingContext2D, page: any, side: string, isEditing: boolean, num: string, newly: boolean) {
+        /**
+         * Pre-flip the underside so the flap can be drawn through the existing
+         * reflection without mirroring its labels a second time.
+         */
+        function mirrorCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
+          const out = document.createElement("canvas");
+          out.width = src.width;
+          out.height = src.height;
+          const ctx = out.getContext("2d");
+          if (!ctx) return src;
+          ctx.translate(out.width, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(src, 0, 0);
+          return out;
+        }
+
+        function drawPaperFace(
+          ctx: CanvasRenderingContext2D,
+          page: any,
+          side: string,
+          isEditing: boolean,
+          num: string,
+          newly: boolean,
+          showEdit = true
+        ) {
           drawPaperBase(ctx, side);
           if (isEditing) {
             ctx.save();
@@ -805,15 +829,20 @@
           }
           if (newly) drawNewBadge(ctx);
           drawPageNumber(ctx, num);
-          drawEditButton(ctx, isEditing);
+          if (showEdit) drawEditButton(ctx, isEditing);
         }
 
-        function getPaperFaceCanvas(page: any, isHardcover: boolean, side: string): HTMLCanvasElement {
+        function getPaperFaceCanvas(
+          page: any,
+          isHardcover: boolean,
+          side: string,
+          showEdit = true
+        ): HTMLCanvasElement {
           const isEditing = state.editingPageId === page.id;
           const newly = isNewPage(page);
           const num = getPageDisplayNumber(page);
           const sig = JSON.stringify([
-            side, isHardcover ? 1 : 0, isEditing ? 1 : 0, newly ? 1 : 0, layoutInv, imageVersion, num,
+            side, isHardcover ? 1 : 0, isEditing ? 1 : 0, newly ? 1 : 0, showEdit ? 1 : 0, layoutInv, imageVersion, num,
             (page.items || []).map((item: any) => [
               item.id, item.kind, item.cutout || "", item.x, item.y, item.rot || 0, item.scale || 1,
               item.caption || "", item.emoji || "", item.perfSize, item.shadowStrength,
@@ -823,16 +852,24 @@
           ]);
           let bySide = pageFaceCache.get(page);
           if (!bySide) { bySide = new Map(); pageFaceCache.set(page, bySide); }
-          const cached = bySide.get(side);
+          const cacheKey = side + (showEdit ? "" : ":noedit");
+          const cached = bySide.get(cacheKey);
           if (cached && cached.sig === sig) return cached.canvas;
-          const canvas = makeFaceCanvas((ctx) => drawPaperFace(ctx, page, side, isEditing, num, newly));
-          bySide.set(side, { sig, canvas });
+          const canvas = makeFaceCanvas((ctx) => drawPaperFace(ctx, page, side, isEditing, num, newly, showEdit));
+          bySide.set(cacheKey, { sig, canvas });
           return canvas;
         }
 
-        function getFaceCanvas(faceData: any, isHardcover: boolean, leafIdx: number, totalLeaves: number, side: string): HTMLCanvasElement | null {
+        function getFaceCanvas(
+          faceData: any,
+          isHardcover: boolean,
+          leafIdx: number,
+          totalLeaves: number,
+          side: string,
+          showEdit = true
+        ): HTMLCanvasElement | null {
           if (!faceData) return null;
-          if (faceData.type === "paper") return getPaperFaceCanvas(faceData.page, isHardcover, side);
+          if (faceData.type === "paper") return getPaperFaceCanvas(faceData.page, isHardcover, side, showEdit);
           const withAdd = leafIdx === totalLeaves - 1;
           const key = `${faceData.type}|${isHardcover ? 1 : 0}|${withAdd ? 1 : 0}|${layoutInv}`;
           let c = specialFaceCache.get(key);
@@ -912,11 +949,26 @@
             peelDrawRaf = 0;
           }
           if (!curlCtx || !curlCanvas) return;
-          curlCtx.save();
-          curlCtx.setTransform(1, 0, 0, 1, 0, 0);
-          curlCtx.clearRect(0, 0, curlCanvas.width, curlCanvas.height);
-          curlCtx.restore();
-          curlCtx.setTransform(curlDprVal, 0, 0, curlDprVal, 0, 0);
+          const maybeReset = curlCtx as CanvasRenderingContext2D & { reset?: () => void };
+          if (typeof maybeReset.reset === "function") {
+            // reset() also drops a leaked clip; clearing the full backing store
+            // then removing any leftovers from a frame with an unbalanced
+            // save/restore.
+            maybeReset.reset();
+            curlCtx.clearRect(0, 0, curlCanvas.width, curlCanvas.height);
+            curlCtx.setTransform(curlDprVal, 0, 0, curlDprVal, 0, 0);
+          } else {
+            // Older engines: no reset(), so drop the transform and clear the
+            // full backing store. A clip leak here cannot be undone without a
+            // save() taken before the leak, which we do not have.
+            curlCtx.setTransform(1, 0, 0, 1, 0, 0);
+            curlCtx.clearRect(0, 0, curlCanvas.width, curlCanvas.height);
+            curlCtx.setTransform(curlDprVal, 0, 0, curlDprVal, 0, 0);
+          }
+        }
+
+        function setPeeling(on: boolean) {
+          document.getElementById("book")?.classList.toggle("is-peeling", on);
         }
 
         function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
@@ -943,7 +995,10 @@
           corner: { x: number; y: number },
           rawQ: { x: number; y: number },
           mode = "bottom-corner",
-          edgeLift = 96
+          edgeLift = 96,
+          progress = 0,
+          animating = false,
+          completeFlip = false
         ) {
           if (!curlCtx || !curlCanvas || !spec) return;
           (window as any).__lastEdgeLift = edgeLift;
@@ -956,7 +1011,9 @@
               active: true,
               dragging: true,
               hasMoved: true,
-              animating: false,
+              animating,
+              progress,
+              forward: animating || completeFlip,
               mode,
               edgeLift,
               dir: spec.dir === "next" ? 1 : -1,
@@ -968,12 +1025,20 @@
               grabY: rawQ.y,
               targetX: rawQ.x,
               targetY: rawQ.y,
-              completeFlip: false,
-              targetSpread: spec.leafIndex
+              completeFlip,
+              targetSpread: spec.toSpread
             },
             underFace: spec.underCanvas ?? spec.activeCanvas,
             currentFace: spec.currentCanvas ?? spec.activeCanvas,
-            backFace: spec.backCanvas ?? spec.flapCanvas
+            backFace: spec.backCanvas ?? spec.flapCanvas,
+            baseTransform: {
+              a: curlDprVal,
+              b: 0,
+              c: 0,
+              d: curlDprVal,
+              e: 0,
+              f: 0
+            }
           });
         }
 
@@ -992,28 +1057,35 @@
           //   folds onto the right, the revealed left page is leaves[k-2].back.
           let currentCanvas: HTMLCanvasElement | null = null; // still flat on the lifting side
           let underCanvas: HTMLCanvasElement | null = null;   // revealed under the lifted corner
-          let backCanvas: HTMLCanvasElement | null = null;    // underside of the folded flap
-          if (isNext) {
-            currentCanvas = getFaceCanvas(leaf.front, leaf.isHardcover, leafIndex, totalLeaves, "front");
-            backCanvas = getFaceCanvas(leaf.back, leaf.isHardcover, leafIndex, totalLeaves, "back");
-            const nextLeaf = leaves[leafIndex + 1];
-            underCanvas = nextLeaf
-              ? getFaceCanvas(nextLeaf.front, nextLeaf.isHardcover, leafIndex + 1, totalLeaves, "front")
-              : null;
-          } else {
-            currentCanvas = getFaceCanvas(leaf.back, leaf.isHardcover, leafIndex, totalLeaves, "back");
-            backCanvas = getFaceCanvas(leaf.front, leaf.isHardcover, leafIndex, totalLeaves, "front");
-            const prevLeaf = leafIndex > 0 ? leaves[leafIndex - 1] : null;
-            underCanvas = prevLeaf
-              ? getFaceCanvas(prevLeaf.back, prevLeaf.isHardcover, leafIndex - 1, totalLeaves, "back")
-              : null;
-          }
           const blankCanvas = () => {
             const c = document.createElement("canvas");
             c.width = 410;
             c.height = 540;
             return c;
           };
+          let backCanvas: HTMLCanvasElement | null = null;    // underside of the folded flap
+          if (isNext) {
+            // No Edit overlay while the sheet is moving: the canvas face is
+            // the thing the curl draws, so a canvas Edit can be mirrored or
+            // stuck on the flap. The DOM button is hidden by .is-peeling and
+            // returns with the rebuilt spread after commit.
+            currentCanvas = getFaceCanvas(leaf.front, leaf.isHardcover, leafIndex, totalLeaves, "front", false);
+            // Underside is pre-mirrored and built without the Edit overlay: the
+            // flap draws it through a reflection, so a non-pre-mirrored copy
+            // would render "tib3 / Edit" backwards on the folded page.
+            backCanvas = mirrorCanvas(getFaceCanvas(leaf.back, leaf.isHardcover, leafIndex, totalLeaves, "back", false) ?? blankCanvas());
+            const nextLeaf = leaves[leafIndex + 1];
+            underCanvas = nextLeaf
+              ? getFaceCanvas(nextLeaf.front, nextLeaf.isHardcover, leafIndex + 1, totalLeaves, "front", false)
+              : null;
+          } else {
+            currentCanvas = getFaceCanvas(leaf.back, leaf.isHardcover, leafIndex, totalLeaves, "back", false);
+            backCanvas = mirrorCanvas(getFaceCanvas(leaf.front, leaf.isHardcover, leafIndex, totalLeaves, "front", false) ?? blankCanvas());
+            const prevLeaf = leafIndex > 0 ? leaves[leafIndex - 1] : null;
+            underCanvas = prevLeaf
+              ? getFaceCanvas(prevLeaf.back, prevLeaf.isHardcover, leafIndex - 1, totalLeaves, "back", false)
+              : null;
+          }
           const freeX = isNext ? SPREAD_W : 0;
           const mirrorX = isNext ? 0 : SPREAD_W;
           return {
@@ -1262,13 +1334,20 @@
         let peelDraws = 0;
         let peelDrawnQ = 0;
         let peelRaf = 0;
-        function queuePeelDraw(spec: any, corner: { x: number; y: number }, q: { x: number; y: number }) {
+        function queuePeelDraw(
+          spec: any,
+          corner: { x: number; y: number },
+          q: { x: number; y: number },
+          progress = 0,
+          animating = false,
+          completeFlip = false
+        ) {
           pendingQ = q;
           if (peelRaf) return;
           peelRaf = requestAnimationFrame(() => {
             peelRaf = 0;
             if (!dragFlip?.active || !pendingQ) return;
-            drawPeelFrame(spec, corner, pendingQ, dragFlip.mode);
+            drawPeelFrame(spec, corner, pendingQ, dragFlip.mode, 96, progress, animating, completeFlip);
             peelDraws += 1;
             peelDrawnQ = pendingQ.x;
           });
@@ -1321,9 +1400,11 @@
           liftAt?: (t: number) => number
         ) {
           cancelPeelAnimation();
+          setPeeling(true);
           const token = peelToken;
           const qEnd = spec.autoQEnd;
           const t0 = performance.now();
+          const targetQ = toScalar >= 0.5 ? qEnd : corner;
           const apply = (now: number) => {
             if (!peelAnim || peelAnim.token !== token) return;
             const t = Math.min(1, (now - t0) / duration);
@@ -1331,14 +1412,26 @@
             const q = mode === "edge-mid"
               ? { x: spec.dir === "next" ? SPREAD_W * (1 - u) : SPREAD_W * u, y: SPREAD_H / 2 }
               : { x: corner.x + (qEnd.x - corner.x) * u, y: corner.y + (qEnd.y - corner.y) * u };
-            drawPeelFrame(spec, corner, q, mode, liftAt ? liftAt(t) : 96);
-            if (t < 1) {
-              peelAnim.raf = requestAnimationFrame(apply);
-            } else {
+            const settled = t >= 1 || Math.hypot(q.x - targetQ.x, q.y - targetQ.y) < 1.2;
+            // Keep the same planar renderer through the last pixels. Only the
+            // final frame flips the flag; commit happens here, never mid-flip.
+            drawPeelFrame(
+              spec,
+              corner,
+              q,
+              mode,
+              liftAt ? liftAt(t) : 96,
+              u,
+              !settled,
+              settled
+            );
+            if (settled) {
               peelAnim = null;
               if (toScalar === 0) clearCurl();
               onDone?.(token);
+              return;
             }
+            if (t < 1) peelAnim.raf = requestAnimationFrame(apply);
           };
           peelAnim = { raf: 0, token };
           peelAnim.raf = requestAnimationFrame(apply);
@@ -1348,8 +1441,12 @@
           const leaves = getLeaves();
           const clamped = Math.max(0, Math.min(leaves.length, Math.round(nextCount)));
           const prev = state.flippedCount;
-          if (clamped === prev) return;
+          if (clamped === prev) {
+            setPeeling(false);
+            return;
+          }
           cancelPeelAnimation();
+          setPeeling(false);
           state.flippedCount = clamped;
           renderBook();
           scheduleSave();
@@ -1369,9 +1466,12 @@
         }
 
         function commitFlipCount(nextCount: number, dir: "next" | "prev") {
+          // Clear the curl before rebuilding the DOM: applyFlipCount ->
+          // renderBook swaps pages, and leaving the old curl canvas on top
+          // can paint the previous spread for one frame.
+          clearCurl();
           applyFlipCount(nextCount);
           pulsePill(dir);
-          clearCurl();
         }
 
         function flipTo(nextCount: number) {
@@ -1389,7 +1489,7 @@
             applyFlipCount(clamped);
             return;
           }
-          if (diff === 1) {
+          if (Math.abs(diff) === 1) {
             const dir: "next" | "prev" = clamped > state.flippedCount ? "next" : "prev";
             const leafIndex = dir === "next" ? state.flippedCount : state.flippedCount - 1;
             const spec = makePeelSpec(dir, leafIndex, totalLeaves);
@@ -1399,9 +1499,13 @@
               return;
             }
             // DOM and counter stay on the old spread until the curl finishes.
-            startPeelAnimation(spec, spec.autoCorner, 0, 1, 950, EASE_SLOW, (token) => {
+            // Peeling forward runs 0 -> 1; backward runs 1 -> 0 and lands on
+            // the spread corner, otherwise the flip has nowhere to move.
+            const fromScalar = dir === "next" ? 0 : 1;
+            const toScalar = dir === "next" ? 1 : 0;
+            startPeelAnimation(spec, spec.autoCorner, fromScalar, toScalar, 950, EASE_SLOW, (token) => {
               if (token !== peelToken) return;
-              commitFlipCount(clamped, dir);
+              commitFlipCount(spec.toSpread, dir);
             });
           }
         }
@@ -1497,9 +1601,11 @@
               armed = true;
               dragFlip.active = true;
               document.querySelectorAll(".flip-zone").forEach((z) => z.classList.add("flipped"));
+              bookEl0.classList.add("is-peeling");
               clearCurl();
               queuePeelDraw(spec, corner, smoothQ);
             } else if (armed) {
+              bookEl0.classList.add("is-peeling");
               queuePeelDraw(spec, corner, smoothQ);
             }
             bookEl0.dataset.curlQ = String(smoothQ.x);
@@ -1520,6 +1626,7 @@
             dragFlip = null;
             hidePeelPointer();
             bookEl0.classList.remove("is-grabbing");
+            if (!peelAnim) bookEl0.classList.remove("is-peeling");
             document.querySelectorAll(".flip-zone.flipped").forEach((z) => z.classList.remove("flipped"));
           };
 
@@ -1534,11 +1641,10 @@
             const target = edgeMid ? edgeMidScalar(Q, dir) : peelScalar(corner, clampedQ, spec.autoQEnd);
             const willFlip = armed && (edgeMid ? target > 0.16 : reach > 0.16);
             if (willFlip) {
-              const nextCount = dir === "next" ? leafIndex + 1 : leafIndex;
               const growLift = edgeMid ? (t: number) => 96 + (SPREAD_W - 96) * t : undefined;
               startPeelAnimation(spec, corner, current, 1, 850, EASE_SLOW, (token) => {
                 if (token !== peelToken) return;
-                commitFlipCount(nextCount, dir);
+                commitFlipCount(spec.toSpread, dir);
               }, mode, growLift);
             } else {
               if (armed && current > 0.002) {

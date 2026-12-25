@@ -29,6 +29,9 @@ export interface CurlState {
   completeFlip: boolean;
   targetSpread: number;
   /** Fixed lift depth for the dual-edge mode; defaults to the small drag lift. */
+  progress?: number;
+  /** True when the sheet is being folded forward (not rolled back). */
+  forward?: boolean;
   edgeLift?: number;
 }
 
@@ -40,6 +43,8 @@ export interface RenderCurlParams {
   underFace: HTMLCanvasElement;
   currentFace: HTMLCanvasElement;
   backFace: HTMLCanvasElement;
+  /** Pixel-space transform the canvas is drawn in (usually curl DPR). */
+  baseTransform?: { a: number; b: number; c: number; d: number; e: number; f: number };
 }
 
 function clampToCircle(px: number, py: number, cx: number, cy: number, r: number): Point {
@@ -106,6 +111,29 @@ export function clampFoldToSpineAnchors(
   return clamped;
 }
 
+/**
+ * Reset the 2D state (transform, clip, alpha, composite, shadow, filter)
+ * before a new frame. `ctx.reset()` is the only way to clear an unbalanced
+ * clip; older engines fall back to restoring the captured transform.
+ */
+function resetCanvas2D(
+  ctx: CanvasRenderingContext2D,
+  baseTransform?: { a: number; b: number; c: number; d: number; e: number; f: number }
+): void {
+  const maybeReset = ctx as CanvasRenderingContext2D & { reset?: () => void };
+  // Reset to identity first, then restore the caller's known base. Capturing
+  // the current transform would preserve a transform leaked by a previous
+  // frame.
+  if (typeof maybeReset.reset === "function") maybeReset.reset();
+  else ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = "transparent";
+  ctx.filter = "none";
+  if (baseTransform) ctx.setTransform(baseTransform.a, baseTransform.b, baseTransform.c, baseTransform.d, baseTransform.e, baseTransform.f);
+}
+
 export function renderPageCurl({
   ctx,
   width: W,
@@ -113,9 +141,14 @@ export function renderPageCurl({
   curl,
   underFace,
   currentFace,
-  backFace
+  backFace,
+  baseTransform
 }: RenderCurlParams): void {
   const PAD = CURL_PAD;
+  // Always start from a clean transform/clip/composite state. A leaked scale
+  // or clip from the previous frame would skew the underFace/currentFace
+  // planes and make the page look mirrored at the end of the flip.
+  resetCanvas2D(ctx, baseTransform);
   ctx.clearRect(0, 0, W + PAD * 2, H + PAD * 2);
   if (!curl.active) return;
 
@@ -130,6 +163,12 @@ export function renderPageCurl({
       : [{ x: 0, y: 0 }, { x: halfW, y: 0 }, { x: halfW, y: H }, { x: 0, y: H }];
   const mode: CurlMode =
     curl.mode ?? (curl.cornerY <= 0 ? "top-corner" : curl.cornerY >= H ? "bottom-corner" : "edge-mid");
+  // A flip reveals the page underneath once the lifted sheet is mostly
+  // gone. Without this the old page keeps its flat silhouette across the
+  // spread and looks stuck behind the flap at progress > 0.7. The final
+  // frame is painted before the DOM is committed and the canvas cleared.
+  const progress = typeof curl.progress === "number" ? Math.max(0, Math.min(1, curl.progress)) : 0;
+  const revealing = Boolean((curl.animating || curl.completeFlip) && progress > 0.7);
 
   if (mode === "edge-mid") {
     const pullX = Math.max(0, Math.min(W, dir === 1 ? W - curl.grabX : curl.grabX));
@@ -198,6 +237,25 @@ export function renderPageCurl({
     ctx.fillStyle = underGrad;
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
+
+    if (revealing) {
+      // The sheet is mostly folded away: paint the page underneath across
+      // the whole lifting side, then keep the front only in the band still
+      // curling. This prevents the old page silhouette hanging over the new
+      // page when progress passes 0.7.
+      ctx.save();
+      tracePoly(ctx, pagePoly);
+      ctx.clip();
+      ctx.drawImage(underFace, 0, 0, underFace.width, underFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
+      ctx.restore();
+      if (peeled.length >= 3) {
+        ctx.save();
+        tracePoly(ctx, peeled);
+        ctx.clip();
+        ctx.drawImage(currentFace, 0, 0, currentFace.width, currentFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
+        ctx.restore();
+      }
+    }
 
     if (folded.length >= 3) {
       ctx.save();
@@ -330,6 +388,23 @@ export function renderPageCurl({
     ctx.clip();
     ctx.drawImage(currentFace, 0, 0, currentFace.width, currentFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
     ctx.restore();
+  }
+
+  if (revealing) {
+    // Same rule as the edge mode: once the sheet is mostly folded, show the
+    // page underneath everywhere except the corner that is still curling.
+    ctx.save();
+    tracePoly(ctx, pagePoly);
+    ctx.clip();
+    ctx.drawImage(underFace, 0, 0, underFace.width, underFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
+    ctx.restore();
+    if (peeled.length >= 3) {
+      ctx.save();
+      tracePoly(ctx, peeled);
+      ctx.clip();
+      ctx.drawImage(currentFace, 0, 0, currentFace.width, currentFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
+      ctx.restore();
+    }
   }
 
   if (folded.length >= 3) {
