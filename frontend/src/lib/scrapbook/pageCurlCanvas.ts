@@ -186,9 +186,16 @@ export function renderPageCurl({
     ctx.drawImage(underFace, 0, 0, underFace.width, underFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
     const peelGrad = ctx.createLinearGradient(foldMid.x, 0, dir === 1 ? W : 0, 0);
     peelGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.16 * curlAmount).toFixed(3)})`);
-    peelGrad.addColorStop(0.35, `rgba(15, 23, 42, ${(0.05 * curlAmount).toFixed(3)})`);
+    peelGrad.addColorStop(0.35, `rgba(15, 23, 42, ${(0.07 * curlAmount).toFixed(3)})`);
+    peelGrad.addColorStop(0.50, `rgba(15, 23, 42, ${(0.02 * curlAmount).toFixed(3)})`);
     peelGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
     ctx.fillStyle = peelGrad;
+    ctx.fillRect(0, 0, W, H);
+    // Underface lighting simulates reading from the back: brighter near the fold.
+    const underGrad = ctx.createLinearGradient(foldMid.x, 0, dir === 1 ? W : 0, 0);
+    underGrad.addColorStop(0, `rgba(18, 28, 42, ${(0.03 * curlAmount).toFixed(3)})`);
+    underGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
+    ctx.fillStyle = underGrad;
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
 
@@ -210,11 +217,13 @@ export function renderPageCurl({
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 0;
 
-      const flapInner = dir === 1 ? foldMid.x - Math.min(220, liftX * 1.4) : foldMid.x + Math.min(220, liftX * 1.4);
+      const flapInner = dir === 1 ? foldMid.x - Math.min(140, liftX * 1.3) : foldMid.x + Math.min(140, liftX * 1.3);
       const flapGrad = ctx.createLinearGradient(foldMid.x, 0, flapInner, 0);
-      flapGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.18 * curlAmount).toFixed(3)})`);
-      flapGrad.addColorStop(0.18, `rgba(255, 255, 255, ${(0.34 * curlAmount).toFixed(3)})`);
-      flapGrad.addColorStop(0.45, `rgba(255, 255, 255, ${(0.06 * curlAmount).toFixed(3)})`);
+      flapGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.10 * curlAmount).toFixed(3)})`);
+      flapGrad.addColorStop(0.15, `rgba(15, 23, 42, ${(0.20 * curlAmount).toFixed(3)})`);
+      flapGrad.addColorStop(0.34, `rgba(255, 255, 255, ${(0.40 * curlAmount).toFixed(3)})`);
+      flapGrad.addColorStop(0.48, `rgba(255, 255, 255, ${(0.14 * curlAmount).toFixed(3)})`);
+      flapGrad.addColorStop(0.65, `rgba(255, 255, 255, ${(0.06 * curlAmount).toFixed(3)})`);
       flapGrad.addColorStop(1, `rgba(15, 23, 42, ${(0.05 * curlAmount).toFixed(3)})`);
       ctx.fillStyle = flapGrad;
       ctx.fillRect(0, 0, W, H);
@@ -256,6 +265,18 @@ export function renderPageCurl({
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.restore();
+      // Rim highlight on the folded edge
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.12 * curlAmount).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+      tracePoly(ctx, folded);
+      ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.restore();
       ctx.restore();
     }
 
@@ -292,11 +313,11 @@ export function renderPageCurl({
     const shadowGrad = ctx.createLinearGradient(
       mid.x,
       mid.y,
-      mid.x + n.x * Math.min(72, dist * 0.45),
-      mid.y + n.y * Math.min(72, dist * 0.45)
+      mid.x + n.x * Math.min(130, dist * 0.6),
+      mid.y + n.y * Math.min(130, dist * 0.6)
     );
-    shadowGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.28 * curlAmount).toFixed(3)})`);
-    shadowGrad.addColorStop(0.4, `rgba(15, 23, 42, ${(0.09 * curlAmount).toFixed(3)})`);
+    shadowGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.22 * curlAmount).toFixed(3)})`);
+    shadowGrad.addColorStop(0.55, `rgba(15, 23, 42, ${(0.07 * curlAmount).toFixed(3)})`);
     shadowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
     ctx.fillStyle = shadowGrad;
     ctx.fillRect(0, 0, W, H);
@@ -348,13 +369,15 @@ export function renderPageCurl({
     const backGrad = ctx.createLinearGradient(
       mid.x,
       mid.y,
-      mid.x - n.x * Math.min(180, Math.max(80, dist * 0.7)),
-      mid.y - n.y * Math.min(180, Math.max(80, dist * 0.7))
+      mid.x - n.x * Math.min(230, Math.max(90, dist * 0.8)),
+      mid.y - n.y * Math.min(230, Math.max(90, dist * 0.8))
     );
-    backGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.14 * curlAmount).toFixed(3)})`);
-    backGrad.addColorStop(0.14, `rgba(255, 255, 255, ${(0.38 * curlAmount).toFixed(3)})`);
-    backGrad.addColorStop(0.32, `rgba(255, 255, 255, ${(0.05 * curlAmount).toFixed(3)})`);
-    backGrad.addColorStop(1, `rgba(15, 23, 42, ${(0.04 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.10 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(0.12, `rgba(15, 23, 42, ${(0.20 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(0.28, `rgba(255, 255, 255, ${(0.50 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(0.48, `rgba(255, 255, 255, ${(0.07 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(0.75, `rgba(15, 23, 42, ${(0.04 * curlAmount).toFixed(3)})`);
+    backGrad.addColorStop(1, `rgba(15, 23, 42, ${(0.02 * curlAmount).toFixed(3)})`);
     ctx.fillStyle = backGrad;
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
@@ -378,6 +401,18 @@ export function renderPageCurl({
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.restore();
+    ctx.restore();
+    // Rim highlight on the folded edge
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.12 * curlAmount).toFixed(3)})`;
+    ctx.lineWidth = 1;
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    tracePoly(ctx, folded);
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
     ctx.restore();
   }
 
