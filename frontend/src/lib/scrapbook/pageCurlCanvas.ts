@@ -1,9 +1,10 @@
 export type CurlDir = 1 | -1;
+export type CurlMode = "top-corner" | "bottom-corner" | "edge-mid";
 
 // Bleed around the 820x540 spread so a lifted flap (and its shadow) can draw
 // past the book's top/bottom/left/right edges without being clipped by the
 // canvas bitmap bounds.
-export const CURL_PAD = 80;
+export const CURL_PAD = 120;
 
 export interface Point {
   x: number;
@@ -15,6 +16,7 @@ export interface CurlState {
   dragging: boolean;
   hasMoved: boolean;
   animating: boolean;
+  mode: CurlMode;
   dir: CurlDir;
   cornerX: number;
   cornerY: number;
@@ -26,6 +28,8 @@ export interface CurlState {
   targetY: number;
   completeFlip: boolean;
   targetSpread: number;
+  /** Fixed lift depth for the dual-edge mode; defaults to the small drag lift. */
+  edgeLift?: number;
 }
 
 export interface RenderCurlParams {
@@ -120,6 +124,145 @@ export function renderPageCurl({
 
   const dir = curl.dir;
   const halfW = W / 2;
+  const pagePoly: Point[] =
+    dir === 1
+      ? [{ x: halfW, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: halfW, y: H }]
+      : [{ x: 0, y: 0 }, { x: halfW, y: 0 }, { x: halfW, y: H }, { x: 0, y: H }];
+  const mode: CurlMode =
+    curl.mode ?? (curl.cornerY <= 0 ? "top-corner" : curl.cornerY >= H ? "bottom-corner" : "edge-mid");
+
+  if (mode === "edge-mid") {
+    const pullX = Math.max(0, Math.min(W, dir === 1 ? W - curl.grabX : curl.grabX));
+    if (pullX < 1.5) {
+      ctx.restore();
+      return;
+    }
+
+    const curlAmount = Math.min(1, Math.max(0, pullX / 90));
+    const liftCap = curl.edgeLift ?? 96;
+    // During a drag the cap stays small (96) so only a narrow fore-edge band
+    // lifts. The animation can raise the cap toward the spread width to fold
+    // the whole page onto the spine as the turn completes.
+    const liftX = Math.min(liftCap, pullX);
+    (window as any).__lastLiftX = liftX;
+    (window as any).__lastPullX = pullX;
+    (window as any).__lastMode = curl.mode;
+    (window as any).__lastCanvasId = ctx.canvas.id;
+    const grabY = Math.max(0, Math.min(H, curl.grabY));
+    const grabBias = (grabY / H - 0.5) * 2; // -1 top, +1 bottom
+    const shear = grabBias * liftX * 0.55;
+    const foldTopX = dir === 1 ? W - liftX : liftX;
+    const margin = Math.min(liftX * 0.15, 48);
+    const minFold = dir === 1 ? halfW + margin : margin;
+    const maxFold = dir === 1 ? W - margin : halfW - margin;
+    const foldBotX = Math.max(minFold, Math.min(maxFold, foldTopX + shear));
+    const foldMid: Point = { x: (foldTopX + foldBotX) * 0.5, y: H / 2 };
+    const creaseDX = foldBotX - foldTopX;
+    const creaseLen = Math.hypot(creaseDX, H) || 1;
+    let n: Point = { x: H / creaseLen, y: -creaseDX / creaseLen };
+    if (dir === -1) {
+      n = { x: -n.x, y: -n.y };
+    }
+    const peeled = clipPolygon(pagePoly, foldMid, n, true);
+    const folded = peeled.map((p) => reflectPoint(p, foldMid, n));
+
+    if (peeled.length < 3) {
+      ctx.restore();
+      return;
+    }
+
+    // Page stays flat except for the fore-edge band, which folds back toward
+    // the spine as one continuous strip. Both the top and bottom corners move
+    // with it, so a mid-edge grab lifts both ends symmetrically.
+    ctx.save();
+    tracePoly(ctx, pagePoly);
+    ctx.clip();
+    ctx.drawImage(currentFace, 0, 0, currentFace.width, currentFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
+    ctx.restore();
+
+    ctx.save();
+    tracePoly(ctx, peeled);
+    ctx.clip();
+    ctx.drawImage(underFace, 0, 0, underFace.width, underFace.height, dir === 1 ? halfW : 0, 0, halfW, H);
+    const peelGrad = ctx.createLinearGradient(foldMid.x, 0, dir === 1 ? W : 0, 0);
+    peelGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.16 * curlAmount).toFixed(3)})`);
+    peelGrad.addColorStop(0.35, `rgba(15, 23, 42, ${(0.05 * curlAmount).toFixed(3)})`);
+    peelGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
+    ctx.fillStyle = peelGrad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    if (folded.length >= 3) {
+      ctx.save();
+      ctx.shadowColor = `rgba(15, 23, 42, ${(0.2 * curlAmount).toFixed(3)})`;
+      ctx.shadowBlur = Math.min(8, 4 + liftX * 0.06) * curlAmount;
+      ctx.shadowOffsetX = (dir === 1 ? -1 : 1) * 3 * curlAmount;
+      ctx.shadowOffsetY = 4 * curlAmount;
+
+      tracePoly(ctx, folded);
+      ctx.fillStyle = "#faf6ee";
+      ctx.fill();
+
+      ctx.save();
+      ctx.clip();
+      ctx.shadowColor = "transparent";
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+
+      const flapInner = dir === 1 ? foldMid.x - Math.min(220, liftX * 1.4) : foldMid.x + Math.min(220, liftX * 1.4);
+      const flapGrad = ctx.createLinearGradient(foldMid.x, 0, flapInner, 0);
+      flapGrad.addColorStop(0, `rgba(15, 23, 42, ${(0.18 * curlAmount).toFixed(3)})`);
+      flapGrad.addColorStop(0.18, `rgba(255, 255, 255, ${(0.34 * curlAmount).toFixed(3)})`);
+      flapGrad.addColorStop(0.45, `rgba(255, 255, 255, ${(0.06 * curlAmount).toFixed(3)})`);
+      flapGrad.addColorStop(1, `rgba(15, 23, 42, ${(0.05 * curlAmount).toFixed(3)})`);
+      ctx.fillStyle = flapGrad;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+
+      const d0 = foldMid.x * n.x + foldMid.y * n.y;
+      const rA = 1 - 2 * n.x * n.x;
+      const rB = -2 * n.x * n.y;
+      const rD = 1 - 2 * n.y * n.y;
+      const rE = 2 * d0 * n.x;
+      const rF = 2 * d0 * n.y;
+
+      ctx.save();
+      ctx.globalAlpha = 0.98;
+      // Pure reflection (det = -1). The page is translated to the lifting
+      // side first; drawImage maps the full face canvas onto that half so
+      // underFace/currentFace/backFace share one coordinate frame.
+      ctx.transform(rA, rB, rB, rD, rE, rF);
+      ctx.translate(dir === 1 ? halfW : 0, 0);
+      ctx.drawImage(backFace, 0, 0, backFace.width, backFace.height, halfW, 0, halfW, H);
+      ctx.restore();
+
+      tracePoly(ctx, folded);
+      ctx.strokeStyle = `rgba(15, 23, 42, ${(0.12 * curlAmount).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // The crease runs between the fore-edge at top and bottom; clip it so
+      // the padded bleed margin never draws past the book.
+      ctx.save();
+      tracePoly(ctx, pagePoly);
+      ctx.clip();
+      const creaseUX = creaseDX / creaseLen;
+      const creaseUY = H / creaseLen;
+      ctx.beginPath();
+      ctx.moveTo(foldMid.x - creaseUX * 1000, foldMid.y - creaseUY * 1000);
+      ctx.lineTo(foldMid.x + creaseUX * 1000, foldMid.y + creaseUY * 1000);
+      ctx.strokeStyle = `rgba(15, 23, 42, ${(0.1 * curlAmount).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
   const orig: Point = { x: curl.cornerX, y: curl.cornerY };
   const clamped = clampFoldToSpineAnchors(orig, { x: curl.grabX, y: curl.grabY }, dir, W, H);
 
@@ -135,11 +278,6 @@ export function renderPageCurl({
   const nyRaw = orig.y - clamped.y;
   const nLen = Math.hypot(nxRaw, nyRaw) || 1;
   const n: Point = { x: nxRaw / nLen, y: nyRaw / nLen };
-
-  const pagePoly: Point[] =
-    dir === 1
-      ? [{ x: halfW, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: halfW, y: H }]
-      : [{ x: 0, y: 0 }, { x: halfW, y: 0 }, { x: halfW, y: H }, { x: 0, y: H }];
 
   const peeled = clipPolygon(pagePoly, mid, n, true);
   const flat = clipPolygon(pagePoly, mid, n, false);
@@ -203,9 +341,8 @@ export function renderPageCurl({
     ctx.save();
     ctx.globalAlpha = 0.98;
     ctx.transform(rA, rB, rB, rD, rE, rF);
-    ctx.translate(dir === 1 ? halfW * 2 : halfW, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(backFace, 0, 0, backFace.width, backFace.height, 0, 0, halfW, H);
+    ctx.translate(dir === 1 ? halfW : 0, 0);
+    ctx.drawImage(backFace, 0, 0, backFace.width, backFace.height, halfW, 0, halfW, H);
     ctx.restore();
 
     const backGrad = ctx.createLinearGradient(

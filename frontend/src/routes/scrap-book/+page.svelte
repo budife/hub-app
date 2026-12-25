@@ -938,8 +938,15 @@
         const EASE_SLOW = cubicBezier(0.35, 0.02, 0.12, 1);
         const EASE_SPRING = cubicBezier(0.34, 1.38, 0.42, 1);
 
-        function drawPeelFrame(spec: any, corner: { x: number; y: number }, rawQ: { x: number; y: number }) {
+        function drawPeelFrame(
+          spec: any,
+          corner: { x: number; y: number },
+          rawQ: { x: number; y: number },
+          mode = "bottom-corner",
+          edgeLift = 96
+        ) {
           if (!curlCtx || !curlCanvas || !spec) return;
+          (window as any).__lastEdgeLift = edgeLift;
           if (!spec.activeCanvas || !spec.flapCanvas) return;
           renderPageCurl({
             ctx: curlCtx,
@@ -950,6 +957,8 @@
               dragging: true,
               hasMoved: true,
               animating: false,
+              mode,
+              edgeLift,
               dir: spec.dir === "next" ? 1 : -1,
               cornerX: corner.x,
               cornerY: corner.y,
@@ -1250,15 +1259,18 @@
         let peelDrawRaf = 0;
         let peelDrawQueued = false;
         let pendingQ: { x: number; y: number } | null = null;
-
+        let peelDraws = 0;
+        let peelDrawnQ = 0;
+        let peelRaf = 0;
         function queuePeelDraw(spec: any, corner: { x: number; y: number }, q: { x: number; y: number }) {
           pendingQ = q;
-          if (peelDrawQueued) return;
-          peelDrawQueued = true;
-          requestAnimationFrame(() => {
-            peelDrawQueued = false;
+          if (peelRaf) return;
+          peelRaf = requestAnimationFrame(() => {
+            peelRaf = 0;
             if (!dragFlip?.active || !pendingQ) return;
-            drawPeelFrame(spec, corner, pendingQ);
+            drawPeelFrame(spec, corner, pendingQ, dragFlip.mode);
+            peelDraws += 1;
+            peelDrawnQ = pendingQ.x;
           });
         }
 
@@ -1292,6 +1304,11 @@
           return Math.max(0, Math.min(1, ((Q.x - corner.x) * vx + (Q.y - corner.y) * vy) / len2));
         }
 
+        function edgeMidScalar(Q: { x: number; y: number }, dir: "next" | "prev") {
+          const pull = dir === "next" ? SPREAD_W - Q.x : Q.x;
+          return Math.max(0, Math.min(1, pull / SPREAD_W));
+        }
+
         function startPeelAnimation(
           spec: any,
           corner: { x: number; y: number },
@@ -1299,7 +1316,9 @@
           toScalar: number,
           duration: number,
           ease: (x: number) => number,
-          onDone?: (token: number) => void
+          onDone?: (token: number) => void,
+          mode = "bottom-corner",
+          liftAt?: (t: number) => number
         ) {
           cancelPeelAnimation();
           const token = peelToken;
@@ -1309,11 +1328,10 @@
             if (!peelAnim || peelAnim.token !== token) return;
             const t = Math.min(1, (now - t0) / duration);
             const u = Math.max(0, Math.min(1, fromScalar + (toScalar - fromScalar) * ease(t)));
-            const q = {
-              x: corner.x + (qEnd.x - corner.x) * u,
-              y: corner.y + (qEnd.y - corner.y) * u
-            };
-            drawPeelFrame(spec, corner, q);
+            const q = mode === "edge-mid"
+              ? { x: spec.dir === "next" ? SPREAD_W * (1 - u) : SPREAD_W * u, y: SPREAD_H / 2 }
+              : { x: corner.x + (qEnd.x - corner.x) * u, y: corner.y + (qEnd.y - corner.y) * u };
+            drawPeelFrame(spec, corner, q, mode, liftAt ? liftAt(t) : 96);
             if (t < 1) {
               peelAnim.raf = requestAnimationFrame(apply);
             } else {
@@ -1411,11 +1429,23 @@
             x: (cx - rectPx.left) / layoutScale,
             y: (cy - rectPx.top) / layoutScale
           });
-          // The fold pivot always sits on the nearest corner: grabbing mid-edge
-          // still folds from the top or bottom corner, so the peel stays a
-          // planar diagonal crease instead of bulging from the pointer height.
+          // Grab bands follow a real book's edge: corner grabs peel one corner,
+          // while a mid-edge grab lifts both corners a little toward the spine.
           // The pointer itself (grabX/grabY) stays at the real touch point.
-          const cornerY = (e.clientY - rectPx.top) / layoutScale < SPREAD_H * 0.5 ? 0 : SPREAD_H;
+          // Use the page rect, not the book rect: the book carries page margins,
+          // so measuring y against #book would push edge grabs into corners.
+          const modePage = dir === "next"
+            ? bookEl0.querySelector(".spread-page.right")
+            : bookEl0.querySelector(".spread-page.left");
+          const pageRect = modePage?.getBoundingClientRect();
+          const localY = pageRect
+            ? (e.clientY - pageRect.top) / pageRect.height * SPREAD_H
+            : (e.clientY - rectPx.top) / (rectPx.height / SPREAD_H);
+          const fracY = localY / SPREAD_H;
+          const mode = fracY < 0.22 ? "top-corner" : fracY > 0.78 ? "bottom-corner" : "edge-mid";
+          // Edge-mid uses the bottom corner as its animation fallback so the
+          // dual peel's horizontal pull stays continuous on release.
+          const cornerY = mode === "top-corner" ? 0 : SPREAD_H;
           const corner = { x: dir === "next" ? SPREAD_W : 0, y: cornerY };
           const startX = e.clientX, startY = e.clientY;
           let lastClientX = e.clientX, lastClientY = e.clientY;
@@ -1437,7 +1467,10 @@
           }
 
           bookEl0.classList.add("is-grabbing");
-          dragFlip = { dir, leafIndex, targetEl, cornerTop: cornerY, isHardcover: leaf.isHardcover, spec, active: false };
+          bookEl0.dataset.curlMode = mode;
+          bookEl0.dataset.curlZone = mode;
+          dragFlip = { dir, leafIndex, targetEl, cornerTop: cornerY, mode, isHardcover: leaf.isHardcover, spec, active: false };
+          (window as any).__peelTestDraw = () => queuePeelDraw(spec, corner, { x: 646, y: 270 });
 
           const armPeel = () => {
             if (armed || !dragFlip || dragDistance < 4) return;
@@ -1469,6 +1502,10 @@
             } else if (armed) {
               queuePeelDraw(spec, corner, smoothQ);
             }
+            bookEl0.dataset.curlQ = String(smoothQ.x);
+            bookEl0.dataset.curlDrawnQ = String(peelDrawnQ);
+            bookEl0.dataset.curlDraws = String(peelDraws);
+            bookEl0.dataset.curlActive = String(dragFlip?.active);
             showPeelPointer(ev.clientX, ev.clientY);
           };
 
@@ -1492,20 +1529,22 @@
             const reach = dir === "next"
               ? (SPREAD_W - clampedQ.x) / SPREAD_W
               : clampedQ.x / SPREAD_W;
-            const willFlip = armed && reach > 0.16;
+            const edgeMid = mode === "edge-mid";
+            const current = edgeMid ? edgeMidScalar(smoothQ, dir) : peelScalar(corner, clampedQ, spec.autoQEnd);
+            const target = edgeMid ? edgeMidScalar(Q, dir) : peelScalar(corner, clampedQ, spec.autoQEnd);
+            const willFlip = armed && (edgeMid ? target > 0.16 : reach > 0.16);
             if (willFlip) {
               const nextCount = dir === "next" ? leafIndex + 1 : leafIndex;
-              const current = peelScalar(corner, clampedQ, spec.autoQEnd);
+              const growLift = edgeMid ? (t: number) => 96 + (SPREAD_W - 96) * t : undefined;
               startPeelAnimation(spec, corner, current, 1, 850, EASE_SLOW, (token) => {
                 if (token !== peelToken) return;
                 commitFlipCount(nextCount, dir);
-              });
+              }, mode, growLift);
             } else {
-              const current = peelScalar(corner, clampedQ, spec.autoQEnd);
               if (armed && current > 0.002) {
                 startPeelAnimation(spec, corner, current, 0, 600, EASE_SPRING, (token) => {
                   if (token === peelToken) clearCurl();
-                });
+                }, mode, edgeMid ? () => 96 : undefined);
               } else {
                 cancelPeelAnimation();
                 clearCurl();

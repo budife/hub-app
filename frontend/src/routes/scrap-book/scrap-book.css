@@ -375,15 +375,15 @@
       z-index: 30;
     }
 
-    /* Page curl is drawn on a 2D canvas above the spread. The canvas carries an
-       80px bleed on every side (matching CURL_PAD) so a lifted flap and its
+    /* Page curl is drawn on a 2D canvas above the spread. The canvas carries a
+       120px bleed on every side (matching CURL_PAD) so a lifted flap and its
        shadow can extend past the book edges without being clipped. */
     .curl-canvas {
       position: absolute;
-      top: -80px;
-      left: -80px;
-      width: calc(var(--page-w) * 2 + 160px);
-      height: calc(var(--page-h) + 160px);
+      top: -120px;
+      left: -120px;
+      width: calc(var(--page-w) * 2 + 240px);
+      height: calc(var(--page-h) + 240px);
       pointer-events: none;
       z-index: 400;
       transform-origin: 0 0;
