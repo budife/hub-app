@@ -1001,6 +1001,11 @@
           completeFlip = false
         ) {
           if (!curlCtx || !curlCanvas || !spec) return;
+          // A mid-edge grab now folds from the nearest corner, so render that
+          // corner instead of the old dual strip.
+          const renderMode: "top-corner" | "bottom-corner" | "edge-mid" = mode === "edge-mid"
+            ? (corner.y <= SPREAD_H / 2 ? "top-corner" : "bottom-corner")
+            : mode;
           (window as any).__lastEdgeLift = edgeLift;
           if (!spec.activeCanvas || !spec.flapCanvas) return;
           renderPageCurl({
@@ -1014,7 +1019,7 @@
               animating,
               progress,
               forward: animating || completeFlip,
-              mode,
+              mode: renderMode,
               edgeLift,
               dir: spec.dir === "next" ? 1 : -1,
               cornerX: corner.x,
@@ -1397,7 +1402,8 @@
           ease: (x: number) => number,
           onDone?: (token: number) => void,
           mode = "bottom-corner",
-          liftAt?: (t: number) => number
+          liftAt?: (t: number) => number,
+          fromQ?: { x: number; y: number }
         ) {
           cancelPeelAnimation();
           setPeeling(true);
@@ -1409,10 +1415,14 @@
             if (!peelAnim || peelAnim.token !== token) return;
             const t = Math.min(1, (now - t0) / duration);
             const u = Math.max(0, Math.min(1, fromScalar + (toScalar - fromScalar) * ease(t)));
-            const q = mode === "edge-mid"
-              ? { x: spec.dir === "next" ? SPREAD_W * (1 - u) : SPREAD_W * u, y: SPREAD_H / 2 }
+            const easeU = ease(t);
+            const q = mode === "edge-mid" && fromQ
+              ? { x: fromQ.x + (targetQ.x - fromQ.x) * easeU, y: fromQ.y + (targetQ.y - fromQ.y) * easeU }
               : { x: corner.x + (qEnd.x - corner.x) * u, y: corner.y + (qEnd.y - corner.y) * u };
             const settled = t >= 1 || Math.hypot(q.x - targetQ.x, q.y - targetQ.y) < 1.2;
+            const progress = mode === "edge-mid" && fromQ
+              ? (toScalar > 0.5 ? easeU : 0)
+              : u;
             // Keep the same planar renderer through the last pixels. Only the
             // final frame flips the flag; commit happens here, never mid-flip.
             drawPeelFrame(
@@ -1421,7 +1431,7 @@
               q,
               mode,
               liftAt ? liftAt(t) : 96,
-              u,
+              progress,
               !settled,
               settled
             );
@@ -1547,9 +1557,14 @@
             : (e.clientY - rectPx.top) / (rectPx.height / SPREAD_H);
           const fracY = localY / SPREAD_H;
           const mode = fracY < 0.22 ? "top-corner" : fracY > 0.78 ? "bottom-corner" : "edge-mid";
-          // Edge-mid uses the bottom corner as its animation fallback so the
-          // dual peel's horizontal pull stays continuous on release.
-          const cornerY = mode === "top-corner" ? 0 : SPREAD_H;
+          // A mid-edge grab folds from the nearest corner: top above the middle,
+          // bottom below. That keeps one planar crease, so the curl looks the
+          // same as a corner grab instead of lifting a full-height strip.
+          const cornerY = mode === "bottom-corner"
+            ? SPREAD_H
+            : mode === "top-corner"
+              ? 0
+              : fracY < 0.5 ? 0 : SPREAD_H;
           const corner = { x: dir === "next" ? SPREAD_W : 0, y: cornerY };
           const startX = e.clientX, startY = e.clientY;
           const downQ = toSpread(startX, startY);
@@ -1642,23 +1657,23 @@
               ? (SPREAD_W - clampedQ.x) / SPREAD_W
               : clampedQ.x / SPREAD_W;
             const edgeMid = mode === "edge-mid";
-            const current = edgeMid ? edgeMidScalar(smoothQ, dir) : peelScalar(corner, clampedQ, spec.autoQEnd);
-            const target = edgeMid ? edgeMidScalar(Q, dir) : peelScalar(corner, clampedQ, spec.autoQEnd);
+            const current = peelScalar(corner, clampedQ, spec.autoQEnd);
             const downScalar = edgeMid ? edgeMidScalar(downQ, dir) : 0;
+            const edgeMidCurrent = edgeMid ? edgeMidScalar(smoothQ, dir) : 0;
+            const edgeMidTarget = edgeMid ? edgeMidScalar(Q, dir) : 0;
             // A 100px nudge at the middle of the right page must not turn the
             // page: require a real pull past the midpoint and away from the
             // grab point. Corner grabs keep the smaller edge threshold.
             const willFlip = armed && (
               edgeMid
-                ? target > 0.5 && (target - downScalar) > 0.18 && target > current - 0.06
+                ? edgeMidTarget > 0.5 && (edgeMidTarget - downScalar) > 0.18 && edgeMidTarget > edgeMidCurrent - 0.06
                 : reach > 0.16
             );
             if (willFlip) {
-              const growLift = edgeMid ? (t: number) => 96 + (SPREAD_W - 96) * t : undefined;
               startPeelAnimation(spec, corner, current, 1, 850, EASE_SLOW, (token) => {
                 if (token !== peelToken) return;
                 commitFlipCount(spec.toSpread, dir);
-              }, mode, growLift);
+              }, mode, undefined, smoothQ);
             } else {
               if (armed && current > 0.002) {
                 startPeelAnimation(spec, corner, current, 0, 600, EASE_SPRING, (token) => {
@@ -1666,7 +1681,7 @@
                     clearCurl();
                     setPeeling(false);
                   }
-                }, mode, edgeMid ? () => 96 : undefined);
+                }, mode, undefined, smoothQ);
               } else {
                 cancelPeelAnimation();
                 clearCurl();
