@@ -1411,8 +1411,12 @@
             x: (cx - rectPx.left) / layoutScale,
             y: (cy - rectPx.top) / layoutScale
           });
-          const cornerTop = Math.max(48, Math.min(SPREAD_H - 48, (e.clientY - rectPx.top) / layoutScale));
-          const corner = { x: dir === "next" ? SPREAD_W : 0, y: cornerTop };
+          // The fold pivot always sits on the nearest corner: grabbing mid-edge
+          // still folds from the top or bottom corner, so the peel stays a
+          // planar diagonal crease instead of bulging from the pointer height.
+          // The pointer itself (grabX/grabY) stays at the real touch point.
+          const cornerY = (e.clientY - rectPx.top) / layoutScale < SPREAD_H * 0.5 ? 0 : SPREAD_H;
+          const corner = { x: dir === "next" ? SPREAD_W : 0, y: cornerY };
           const startX = e.clientX, startY = e.clientY;
           let lastClientX = e.clientX, lastClientY = e.clientY;
           let lastQ = toSpread(e.clientX, e.clientY);
@@ -1433,7 +1437,7 @@
           }
 
           bookEl0.classList.add("is-grabbing");
-          dragFlip = { dir, leafIndex, targetEl, cornerTop, isHardcover: leaf.isHardcover, spec, active: false };
+          dragFlip = { dir, leafIndex, targetEl, cornerTop: cornerY, isHardcover: leaf.isHardcover, spec, active: false };
 
           const armPeel = () => {
             if (armed || !dragFlip || dragDistance < 4) return;
